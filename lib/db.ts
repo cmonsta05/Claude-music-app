@@ -1,0 +1,106 @@
+import Database from "better-sqlite3";
+import path from "node:path";
+import fs from "node:fs";
+
+// One SQLite file holds everything. Swapping to Postgres later only touches this layer.
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  display_name TEXT NOT NULL,
+  image_url TEXT,
+  tracking_paused INTEGER NOT NULL DEFAULT 0,
+  last_synced_at INTEGER,
+  created_at INTEGER NOT NULL
+);
+
+-- A user can link one account per music service (Spotify now; Apple Music, SoundCloud later).
+CREATE TABLE IF NOT EXISTS accounts (
+  provider TEXT NOT NULL,
+  provider_user_id TEXT NOT NULL,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  access_token TEXT NOT NULL,
+  refresh_token TEXT,
+  expires_at INTEGER NOT NULL,
+  PRIMARY KEY (provider, provider_user_id)
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at INTEGER NOT NULL
+);
+
+-- Taste profile: weight per specific genre.
+CREATE TABLE IF NOT EXISTS user_genres (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  genre TEXT NOT NULL,
+  weight REAL NOT NULL,
+  PRIMARY KEY (user_id, genre)
+);
+
+-- Songs we know a user listens to. track_key is service-neutral (ISRC or artist|title),
+-- so a Spotify user's song can be matched for an Apple Music user later.
+CREATE TABLE IF NOT EXISTS user_tracks (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  track_key TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  provider_track_id TEXT NOT NULL,
+  isrc TEXT,
+  title TEXT NOT NULL,
+  artist TEXT NOT NULL,
+  genres TEXT NOT NULL,           -- JSON array
+  weight REAL NOT NULL,
+  PRIMARY KEY (user_id, track_key)
+);
+
+CREATE TABLE IF NOT EXISTS groups (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  invite_code TEXT NOT NULL UNIQUE,
+  owner_id TEXT NOT NULL REFERENCES users(id),
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS group_members (
+  group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  joined_at INTEGER NOT NULL,
+  PRIMARY KEY (group_id, user_id)
+);
+
+-- Personal mutes: only change the muter's own version of the group playlist.
+-- genre = '' mutes the whole person; otherwise just that corner of their chart.
+CREATE TABLE IF NOT EXISTS group_mutes (
+  group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+  muter_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  muted_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  genre TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (group_id, muter_id, muted_user_id, genre)
+);
+`;
+
+declare global {
+  // Reuse one connection across hot reloads in dev.
+  var __musicDb: Database.Database | undefined;
+}
+
+function open(): Database.Database {
+  const file = process.env.DATABASE_FILE ?? path.join(process.cwd(), "data", "app.db");
+  if (file !== ":memory:") fs.mkdirSync(path.dirname(file), { recursive: true });
+  const db = new Database(file);
+  db.pragma("journal_mode = WAL");
+  db.pragma("foreign_keys = ON");
+  db.exec(SCHEMA);
+  return db;
+}
+
+export function db(): Database.Database {
+  if (!globalThis.__musicDb) globalThis.__musicDb = open();
+  return globalThis.__musicDb;
+}
+
+export const now = () => Date.now();
+
+export function newId(bytes = 12): string {
+  return Buffer.from(crypto.getRandomValues(new Uint8Array(bytes))).toString("base64url");
+}
