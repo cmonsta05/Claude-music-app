@@ -85,3 +85,36 @@ describe("genre tags", () => {
     expect(cleanTags(tags, 10)).toEqual(["funk", "soul", "new orleans funk"]);
   });
 });
+
+import { interleave } from "@/lib/matching";
+
+describe("variety", () => {
+  const onAlbum = (ownerId: string, title: string, artist: string, album: string, genres: string[], w = 1): PoolTrack => {
+    const t = track(ownerId, title, artist, genres, w);
+    return { ...t, ref: { ...t.ref, albumId: album } };
+  };
+
+  it("takes one song per album unless there's no other way to fill the list", () => {
+    const others = [{ userId: "f", profile: { funk: 1 }, tracks: [
+      onAlbum("f", "A1", "X", "alb1", ["funk"], 1), onAlbum("f", "A2", "Y", "alb1", ["funk"], 0.9), onAlbum("f", "B1", "Z", "alb2", ["funk"], 0.5),
+    ] }];
+    const two = buildPlaylist({ myProfile: {}, heard: new Set(), others, genres: ["funk"], size: 2 });
+    expect(two.items.map((i) => i.ref.title)).toEqual(["A1", "B1"]);
+    const three = buildPlaylist({ myProfile: {}, heard: new Set(), others, genres: ["funk"], size: 3 });
+    expect(three.items).toHaveLength(3);
+  });
+
+  it("weaves genres together and never repeats an artist back to back", () => {
+    const mk = (title: string, artist: string, g: string) => ({ ...track("f", title, artist, [g]), score: 1, from: ["f"], forGenre: g });
+    const items = [mk("r1", "R", "rock"), mk("r2", "R", "rock"), mk("r3", "S", "rock"), mk("f1", "F", "funk"), mk("f2", "G", "funk"), mk("j1", "J", "jazz")];
+    const out = interleave(items);
+    expect(out).toHaveLength(6);
+    for (let i = 1; i < out.length; i++) {
+      expect(out[i].forGenre === out[i - 1].forGenre && out[i].ref.artist === out[i - 1].ref.artist).toBe(false);
+    }
+    // No genre runs three in a row.
+    for (let i = 2; i < out.length; i++) {
+      expect(out[i].forGenre === out[i - 1].forGenre && out[i].forGenre === out[i - 2].forGenre).toBe(false);
+    }
+  });
+});

@@ -21,7 +21,54 @@ export interface PlaylistItem {
 }
 
 const MAX_PER_ARTIST = 2;
-const mainArtist = (t: TrackRef) => t.artist.split(",")[0].trim().toLowerCase();
+export const mainArtist = (t: TrackRef) => t.artist.split(",")[0].trim().toLowerCase();
+
+/**
+ * Keeps a playlist varied: at most 2 songs per artist and 1 per album.
+ * "relaxed" allows a second song from an album, used only when there aren't enough songs otherwise.
+ */
+export class Variety {
+  private artists = new Map<string, number>();
+  private albums = new Map<string, number>();
+  allows(t: TrackRef, relaxed = false): boolean {
+    if ((this.artists.get(mainArtist(t)) ?? 0) >= MAX_PER_ARTIST) return false;
+    return !t.albumId || (this.albums.get(t.albumId) ?? 0) < (relaxed ? 2 : 1);
+  }
+  add(t: TrackRef) {
+    this.artists.set(mainArtist(t), (this.artists.get(mainArtist(t)) ?? 0) + 1);
+    if (t.albumId) this.albums.set(t.albumId, (this.albums.get(t.albumId) ?? 0) + 1);
+  }
+}
+
+/**
+ * Reorders a playlist so genres are woven together and the same artist or album never plays twice in a row.
+ * Takes one song at a time, preferring one whose genre differs from the last few songs.
+ */
+export function interleave(items: PlaylistItem[]): PlaylistItem[] {
+  const genreOf = (i: PlaylistItem) => i.forGenre ?? i.genres[0] ?? "";
+  // One queue per genre, each keeping its ranked order.
+  const queues = new Map<string, PlaylistItem[]>();
+  for (const i of items) queues.set(genreOf(i), [...(queues.get(genreOf(i)) ?? []), i]);
+  const out: PlaylistItem[] = [];
+  const recentGenres: string[] = [];
+  while (out.length < items.length) {
+    const last = out[out.length - 1];
+    const options = [...queues.entries()].filter(([, q]) => q.length);
+    // Prefer genres not heard recently, then the genre with the most songs left (keeps the blend even).
+    options.sort(([ga, qa], [gb, qb]) =>
+      (recentGenres.includes(ga) ? 1 : 0) - (recentGenres.includes(gb) ? 1 : 0) || qb.length - qa.length);
+    let picked: PlaylistItem | undefined;
+    for (const [, q] of options) {
+      const idx = q.findIndex((c) => !last || (mainArtist(c.ref) !== mainArtist(last.ref) && (!c.ref.albumId || c.ref.albumId !== last.ref.albumId)));
+      if (idx >= 0) { picked = q.splice(idx, 1)[0]; break; }
+    }
+    picked ??= options[0][1].shift()!;
+    out.push(picked);
+    recentGenres.push(genreOf(picked));
+    if (recentGenres.length > Math.max(1, Math.floor(queues.size / 2))) recentGenres.shift();
+  }
+  return out;
+}
 
 /** "rock" matches "classic rock"; "classic rock" doesn't match "rock". */
 export function genreMatches(trackGenres: string[], wanted: string): boolean {
@@ -48,16 +95,16 @@ function merge(tracks: { t: PoolTrack; contribution: number }[]): Map<string, Pl
 }
 
 /** Picks from a ranked list while keeping any one artist from taking over. */
-function takeDiverse(ranked: PlaylistItem[], n: number, taken: Set<string>, artistCount: Map<string, number>) {
+function takeDiverse(ranked: PlaylistItem[], n: number, taken: Set<string>, variety: Variety) {
   const picked: PlaylistItem[] = [];
-  for (const item of ranked) {
-    if (picked.length >= n) break;
-    if (taken.has(item.key)) continue;
-    const a = mainArtist(item.ref);
-    if ((artistCount.get(a) ?? 0) >= MAX_PER_ARTIST) continue;
-    picked.push(item);
-    taken.add(item.key);
-    artistCount.set(a, (artistCount.get(a) ?? 0) + 1);
+  for (const relaxed of [false, true]) {
+    for (const item of ranked) {
+      if (picked.length >= n) break;
+      if (taken.has(item.key) || !variety.allows(item.ref, relaxed)) continue;
+      picked.push(item);
+      taken.add(item.key);
+      variety.add(item.ref);
+    }
   }
   return picked;
 }
@@ -72,11 +119,11 @@ export function buildPlaylist(opts: {
   others: { userId: string; profile: GenreProfile; tracks: PoolTrack[] }[];
   genres: string[];
   size: number;
-}): { items: PlaylistItem[]; missing: Record<string, number> } {
+}): { items: PlaylistItem[]; missing: Record<string, number>; variety: Variety } {
   const { myProfile, heard, others, genres, size } = opts;
   const perGenre = Math.ceil(size / genres.length);
   const taken = new Set<string>(heard);
-  const artistCount = new Map<string, number>();
+  const variety = new Variety();
   const buckets: PlaylistItem[][] = [];
   const missing: Record<string, number> = {};
 
@@ -87,17 +134,13 @@ export function buildPlaylist(opts: {
       return o.tracks.filter((t) => genreMatches(t.genres, g)).map((t) => ({ t, contribution: sim * t.weight }));
     });
     const ranked = [...merge(candidates).values()].sort((a, b) => b.score - a.score);
-    const picked = takeDiverse(ranked, perGenre, taken, artistCount).map((i) => ({ ...i, forGenre: g }));
+    const picked = takeDiverse(ranked, perGenre, taken, variety).map((i) => ({ ...i, forGenre: g }));
     buckets.push(picked);
     if (picked.length < perGenre) missing[g] = perGenre - picked.length;
   }
 
-  // Interleave genres so a blend actually feels blended.
-  const items: PlaylistItem[] = [];
-  for (let i = 0; items.length < size && buckets.some((b) => b[i]); i++) {
-    for (const b of buckets) if (b[i] && items.length < size) items.push(b[i]);
-  }
-  return { items, missing };
+  // Weave genres together so a blend actually feels blended.
+  return { items: interleave(buckets.flat()).slice(0, size), missing, variety };
 }
 
 /**
@@ -134,12 +177,12 @@ export function groupPlaylist(opts: {
 
   // Fair start: every active member gets some of their songs in, then fill by score.
   const taken = new Set<string>();
-  const artistCount = new Map<string, number>();
+  const variety = new Variety();
   const perMember = Math.max(1, Math.floor(size / (2 * active.length)));
   const items: PlaylistItem[] = [];
   for (const m of active) {
-    items.push(...takeDiverse(pool.filter((i) => i.from.includes(m.userId)), perMember, taken, artistCount));
+    items.push(...takeDiverse(pool.filter((i) => i.from.includes(m.userId)), perMember, taken, variety));
   }
-  items.push(...takeDiverse(pool, size - items.length, taken, artistCount));
-  return items.sort((a, b) => b.score - a.score).slice(0, size);
+  items.push(...takeDiverse(pool, size - items.length, taken, variety));
+  return interleave(items.sort((a, b) => b.score - a.score).slice(0, size));
 }

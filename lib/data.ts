@@ -7,7 +7,7 @@ import { cachedGenres, lookupInBackground, lookupRunning } from "./genres";
 
 const SYNC_EVERY_MS = 15 * 60 * 1000;
 /** Bump when sync starts storing new data, so everyone re-syncs once instead of waiting 15 minutes. */
-const SYNC_VERSION = 2;
+const SYNC_VERSION = 3;
 
 // ---------- accounts ----------
 
@@ -75,13 +75,13 @@ export async function syncListening(userId: string, force = false): Promise<bool
   d.transaction(() => {
     d.prepare("DELETE FROM user_tracks WHERE user_id = ?").run(userId);
     const t = d.prepare(
-      `INSERT INTO user_tracks (user_id, track_key, provider, provider_track_id, isrc, title, artist, artist_names, genres, weight, image_url)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO user_tracks (user_id, track_key, provider, provider_track_id, isrc, title, artist, artist_names, genres, weight, image_url, album_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (user_id, track_key) DO UPDATE SET weight = weight + excluded.weight`,
     );
     for (const tr of snap.tracks) {
       t.run(userId, trackKey(tr), provider.id, tr.providerTrackId, tr.isrc, tr.title, tr.artist,
-        JSON.stringify(tr.artistNames), JSON.stringify(tr.genres), tr.weight, tr.imageUrl);
+        JSON.stringify(tr.artistNames), JSON.stringify(tr.genres), tr.weight, tr.imageUrl, tr.albumId);
     }
 
     d.prepare("DELETE FROM user_artists WHERE user_id = ?").run(userId);
@@ -157,12 +157,12 @@ export function getProfile(userId: string): GenreProfile {
 export function getPoolTracks(userId: string): PoolTrack[] {
   const rows = db().prepare("SELECT * FROM user_tracks WHERE user_id = ?").all(userId) as {
     track_key: string; provider: string; provider_track_id: string; isrc: string | null;
-    title: string; artist: string; genres: string; weight: number; image_url: string | null;
+    title: string; artist: string; genres: string; weight: number; image_url: string | null; album_id: string | null;
   }[];
   return rows.map((r) => ({
     key: r.track_key,
     ownerId: userId,
-    ref: { provider: r.provider, providerTrackId: r.provider_track_id, isrc: r.isrc, title: r.title, artist: r.artist, imageUrl: r.image_url },
+    ref: { provider: r.provider, providerTrackId: r.provider_track_id, isrc: r.isrc, title: r.title, artist: r.artist, imageUrl: r.image_url, albumId: r.album_id },
     genres: JSON.parse(r.genres),
     weight: r.weight,
   }));

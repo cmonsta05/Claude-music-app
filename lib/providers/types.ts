@@ -24,6 +24,7 @@ export interface ProviderTrack {
   /** May be empty: the app fills genres in from artist names when the service doesn't provide them. */
   genres: string[];
   imageUrl: string | null;
+  albumId: string | null;
 }
 
 /** What a user has been listening to, with a weight per artist/track (higher = more). */
@@ -42,6 +43,7 @@ export interface TrackRef {
   title: string;
   artist: string;
   imageUrl?: string | null;
+  albumId?: string | null;
 }
 
 export interface MusicProvider {

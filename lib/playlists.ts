@@ -1,4 +1,4 @@
-import { buildPlaylist, groupPlaylist, type PlaylistItem } from "./matching";
+import { buildPlaylist, groupPlaylist, interleave, type PlaylistItem } from "./matching";
 import { friendIds, getMutes, getPoolTracks, getProfile, groupForMember, heardKeys, serviceFor } from "./data";
 import { trackKey } from "./taste";
 
@@ -18,7 +18,7 @@ export function availableGenres(userId: string): string[] {
 export async function previewBuild(userId: string, genres: string[], size: number) {
   const heard = heardKeys(userId);
   const others = friendIds(userId).map((id) => ({ userId: id, profile: getProfile(id), tracks: getPoolTracks(id) }));
-  const { items, missing } = buildPlaylist({ myProfile: getProfile(userId), heard, others, genres, size });
+  const { items, missing, variety } = buildPlaylist({ myProfile: getProfile(userId), heard, others, genres, size });
 
   // Not enough from friends yet (common while the app has few users): top up from the service's catalog,
   // still skipping songs the user already knows.
@@ -27,29 +27,27 @@ export async function previewBuild(userId: string, genres: string[], size: numbe
     const taken = new Set([...heard, ...items.map((i) => i.key)]);
     for (const [genre, n] of Object.entries(missing)) {
       try {
-        const found = await provider.searchByGenre(token, genre, n * 3);
+        // Search results often bunch up on one album, so pull extra and keep only varied picks.
+        const found = await provider.searchByGenre(token, genre, Math.min(100, n * 6));
         let added = 0;
-        for (const t of found) {
-          if (added >= n) break;
-          const key = trackKey(t);
-          if (taken.has(key)) continue;
-          taken.add(key);
-          items.push({
-            key,
-            ref: { provider: provider.id, providerTrackId: t.providerTrackId, isrc: t.isrc, title: t.title, artist: t.artist, imageUrl: t.imageUrl },
-            genres: t.genres,
-            score: 0,
-            from: [],
-            forGenre: genre,
-          });
-          added++;
+        for (const relaxed of [false, true]) {
+          for (const t of found) {
+            if (added >= n) break;
+            const key = trackKey(t);
+            const ref = { provider: provider.id, providerTrackId: t.providerTrackId, isrc: t.isrc, title: t.title, artist: t.artist, imageUrl: t.imageUrl, albumId: t.albumId };
+            if (taken.has(key) || !variety.allows(ref, relaxed)) continue;
+            taken.add(key);
+            variety.add(ref);
+            items.push({ key, ref, genres: t.genres, score: 0, from: [], forGenre: genre });
+            added++;
+          }
         }
       } catch {
         // Catalog top-up is best effort.
       }
     }
   }
-  const out = items.slice(0, size);
+  const out = interleave(items).slice(0, size);
   const catalogCount = out.filter((i) => !i.from.length).length;
   return { items: out, fromFriends: out.length - catalogCount, fromCatalog: catalogCount };
 }
@@ -76,6 +74,7 @@ export function sanitizeItems(raw: unknown): PlaylistItem[] {
       ref: {
         provider: String(ref.provider), providerTrackId: ref.providerTrackId, isrc: ref.isrc ?? null, title: ref.title, artist: ref.artist,
         imageUrl: typeof ref.imageUrl === "string" && ref.imageUrl.startsWith("https://") ? ref.imageUrl : null,
+        albumId: typeof ref.albumId === "string" ? ref.albumId : null,
       },
       genres: [],
       score: 0,

@@ -47,7 +47,7 @@ interface SpTrack {
   id: string;
   name: string;
   artists: { id: string; name: string }[];
-  album?: { images?: SpImage[] };
+  album?: { id?: string; images?: SpImage[] };
   external_ids?: { isrc?: string };
 }
 
@@ -64,6 +64,7 @@ function toTrack(t: SpTrack, genres: Map<string, string[]>): ProviderTrack {
     artistNames: t.artists.map((a) => a.name),
     genres: g,
     imageUrl: pickImage(t.album?.images),
+    albumId: t.album?.id ?? null,
   };
 }
 
