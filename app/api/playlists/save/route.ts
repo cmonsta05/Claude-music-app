@@ -7,6 +7,7 @@ export async function POST(req: Request) {
   return withUser(async (u) => {
     const body = await req.json();
     const name = String(body.name ?? "").trim().slice(0, 100) || "New mix";
-    return NextResponse.json(await savePlaylist(u.id, name, "Built from friends with similar taste", sanitizeItems(body.items)));
+    const genres = (Array.isArray(body.genres) ? body.genres : []).map(String);
+    return NextResponse.json(await savePlaylist(u.id, name, "Built from friends with similar taste", sanitizeItems(body.items), { kind: "solo", genres }));
   });
 }

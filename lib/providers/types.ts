@@ -23,12 +23,15 @@ export interface ProviderTrack {
   artistNames: string[];
   /** May be empty: the app fills genres in from artist names when the service doesn't provide them. */
   genres: string[];
+  imageUrl: string | null;
 }
 
 /** What a user has been listening to, with a weight per artist/track (higher = more). */
 export interface ListeningSnapshot {
-  artists: { name: string; genres: string[]; weight: number }[];
+  artists: { name: string; genres: string[]; weight: number; imageUrl: string | null }[];
   tracks: (ProviderTrack & { weight: number })[];
+  /** Most recent plays, newest first. */
+  recent: { title: string; artist: string; imageUrl: string | null; playedAt: number }[];
 }
 
 /** Enough to find the same song on any service. */
@@ -38,6 +41,7 @@ export interface TrackRef {
   isrc: string | null;
   title: string;
   artist: string;
+  imageUrl?: string | null;
 }
 
 export interface MusicProvider {

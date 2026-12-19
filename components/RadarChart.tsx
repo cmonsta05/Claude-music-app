@@ -6,7 +6,7 @@ export interface RadarSeries {
   values: number[]; // 0..100, one per axis
 }
 
-export const PALETTE = ["#2ef2ff", "#ff3df2", "#a6ff4d", "#ffb02e", "#8a5cff", "#ff5c7a", "#4dffb8", "#5c8aff"];
+export { PALETTE } from "@/lib/colors";
 
 export default function RadarChart({ axes, series, size = 340 }: { axes: string[]; series: RadarSeries[]; size?: number }) {
   if (axes.length < 3) {

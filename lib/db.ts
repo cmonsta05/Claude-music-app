@@ -53,7 +53,40 @@ CREATE TABLE IF NOT EXISTS user_tracks (
   PRIMARY KEY (user_id, track_key)
 );
 
--- Cached genre tags per artist name (looked up from Last.fm or MusicBrainz).
+-- Top artists with weights, for the Live page.
+CREATE TABLE IF NOT EXISTS user_artists (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  weight REAL NOT NULL,
+  genres TEXT NOT NULL,           -- JSON array
+  image_url TEXT,
+  PRIMARY KEY (user_id, name)
+);
+
+CREATE TABLE IF NOT EXISTS user_recent (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  played_at INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  artist TEXT NOT NULL,
+  image_url TEXT,
+  PRIMARY KEY (user_id, played_at)
+);
+
+-- Playlists made in the app and saved to a music service.
+CREATE TABLE IF NOT EXISTS saved_playlists (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL,             -- 'solo' or 'group'
+  group_id TEXT,
+  genres TEXT NOT NULL,           -- JSON array
+  track_count INTEGER NOT NULL,
+  images TEXT NOT NULL,           -- JSON array of up to 4 cover images
+  url TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
+-- Cached genre tags per artist name (looked up from MusicBrainz).
 CREATE TABLE IF NOT EXISTS artist_genres (
   name_key TEXT PRIMARY KEY,
   genres TEXT NOT NULL,           -- JSON array
@@ -99,7 +132,11 @@ function open(): Database.Database {
   db.pragma("foreign_keys = ON");
   db.exec(SCHEMA);
   // Columns added after the first release (ALTER fails harmlessly if the column already exists).
-  for (const sql of ["ALTER TABLE users ADD COLUMN genres_pending INTEGER NOT NULL DEFAULT 0"]) {
+  for (const sql of [
+    "ALTER TABLE users ADD COLUMN genres_pending INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE user_tracks ADD COLUMN image_url TEXT",
+    "ALTER TABLE user_tracks ADD COLUMN artist_names TEXT",
+  ]) {
     try { db.exec(sql); } catch {}
   }
   return db;

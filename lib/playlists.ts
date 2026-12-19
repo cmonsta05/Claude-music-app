@@ -36,7 +36,7 @@ export async function previewBuild(userId: string, genres: string[], size: numbe
           taken.add(key);
           items.push({
             key,
-            ref: { provider: provider.id, providerTrackId: t.providerTrackId, isrc: t.isrc, title: t.title, artist: t.artist },
+            ref: { provider: provider.id, providerTrackId: t.providerTrackId, isrc: t.isrc, title: t.title, artist: t.artist, imageUrl: t.imageUrl },
             genres: t.genres,
             score: 0,
             from: [],
@@ -73,7 +73,10 @@ export function sanitizeItems(raw: unknown): PlaylistItem[] {
     if (!ref || typeof ref.providerTrackId !== "string" || typeof ref.title !== "string" || typeof ref.artist !== "string") return [];
     return [{
       key: String(r.key ?? ""),
-      ref: { provider: String(ref.provider), providerTrackId: ref.providerTrackId, isrc: ref.isrc ?? null, title: ref.title, artist: ref.artist },
+      ref: {
+        provider: String(ref.provider), providerTrackId: ref.providerTrackId, isrc: ref.isrc ?? null, title: ref.title, artist: ref.artist,
+        imageUrl: typeof ref.imageUrl === "string" && ref.imageUrl.startsWith("https://") ? ref.imageUrl : null,
+      },
       genres: [],
       score: 0,
       from: [],

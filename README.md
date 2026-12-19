@@ -23,7 +23,6 @@ You need: a Spotify **Premium** account (Spotify requires it for developer apps)
 2. **Add your keys**
    1. In this project folder, make a copy of `.env.example` and name it `.env.local`.
    2. Paste the Client ID and Client secret after the `=` signs. Leave `APP_URL` as is.
-   3. Recommended: get a free Last.fm API key so your chart fills in fast. Go to [last.fm/api/account/create](https://www.last.fm/api/account/create), sign up or log in, fill in any app name (e.g. "Taste Map"), leave the callback blank, and submit. Paste the **API key** after `LASTFM_API_KEY=`.
 3. **Run it**
    ```
    npm install
@@ -36,7 +35,7 @@ You need: a Spotify **Premium** account (Spotify requires it for developer apps)
 
 - **5-user limit.** Spotify's free "Personal" tier caps an app at 5 users. Going public needs Spotify's "Business" tier, which requires a registered business and their approval.
 - **Running it for friends.** v1 runs on your computer. For friends to use it from their own phones, it needs to be hosted online (a later step).
-- **Genres** come from Last.fm (or MusicBrainz if no Last.fm key), because Spotify no longer gives genres to personal apps. Each artist is looked up once and saved. Without a Last.fm key, the first chart takes a few minutes to fill in.
+- **Genres** come from MusicBrainz (free, no sign-up), because Spotify no longer gives genres to personal apps. Lookups run in the background at about one artist per second, so your first chart fills in over a minute or two. Each artist is only looked up once, ever.
 
 ## For developers
 

@@ -19,7 +19,9 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     const g = groupForMember((await ctx.params).id, u.id);
     if (!g) return fail("Not in this group", 403);
     const body = await req.json();
-    const result = await savePlaylist(u.id, `${g.group.name} (my mix)`, "Group playlist, personalized for me", sanitizeItems(body.items));
+    const items = sanitizeItems(body.items);
+    const genres = (Array.isArray(body.genres) ? body.genres : []).map(String);
+    const result = await savePlaylist(u.id, `${g.group.name} (my mix)`, "Group playlist, personalized for me", items, { kind: "group", groupId: g.group.id, genres });
     return NextResponse.json(result);
   });
 }

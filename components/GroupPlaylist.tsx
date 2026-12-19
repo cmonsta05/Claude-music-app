@@ -12,6 +12,13 @@ interface Props {
   initialMutes: { userId: string; genre: string }[];
 }
 
+/** The most common genres in a list of songs, for labeling the saved playlist. */
+function topItemGenres(items: PlaylistItem[]): string[] {
+  const c = new Map<string, number>();
+  for (const i of items) for (const g of i.genres) c.set(g, (c.get(g) ?? 0) + 1);
+  return [...c].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([g]) => g);
+}
+
 /** Your personal version of the group playlist. Mutes here only change your version. */
 export default function GroupPlaylist({ groupId, viewerId, members, initialMutes }: Props) {
   const [mutes, setMutes] = useState(initialMutes);
@@ -62,7 +69,7 @@ export default function GroupPlaylist({ groupId, viewerId, members, initialMutes
             {[20, 30, 50, 75, 100].map((n) => <option key={n}>{n}</option>)}
           </select>
         </label>
-        {items && <SaveButton url={`/api/groups/${groupId}/playlist`} items={items} />}
+        {items && <SaveButton url={`/api/groups/${groupId}/playlist`} items={items} genres={topItemGenres(items)} />}
       </div>
       {items === null ? <p className="muted">Loading...</p> : items.length ? <TrackList items={items} names={names} /> : (
         <p className="muted">No songs yet. Once members have listening history, the shared pool fills up.</p>

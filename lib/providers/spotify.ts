@@ -41,13 +41,18 @@ async function tokenRequest(body: Record<string, string>): Promise<TokenSet & { 
   };
 }
 
-interface SpArtist { id: string; name: string; genres?: string[] }
+interface SpImage { url: string; width?: number }
+interface SpArtist { id: string; name: string; genres?: string[]; images?: SpImage[] }
 interface SpTrack {
   id: string;
   name: string;
   artists: { id: string; name: string }[];
+  album?: { images?: SpImage[] };
   external_ids?: { isrc?: string };
 }
+
+/** Picks a mid-size image (about 300px) when several sizes are offered. */
+const pickImage = (imgs?: SpImage[]) => (imgs?.length ? (imgs[1] ?? imgs[0]).url : null);
 
 function toTrack(t: SpTrack, genres: Map<string, string[]>): ProviderTrack {
   const g = [...new Set(t.artists.flatMap((a) => genres.get(a.id) ?? []))];
@@ -58,6 +63,7 @@ function toTrack(t: SpTrack, genres: Map<string, string[]>): ProviderTrack {
     artist: t.artists.map((a) => a.name).join(", "),
     artistNames: t.artists.map((a) => a.name),
     genres: g,
+    imageUrl: pickImage(t.album?.images),
   };
 }
 
@@ -93,10 +99,10 @@ export const spotify: MusicProvider = {
 
   async listening(token): Promise<ListeningSnapshot> {
     const genres = new Map<string, string[]>();
-    const artistWeight = new Map<string, { name: string; weight: number }>();
-    const addArtist = (a: { id: string; name: string }, w: number) => {
+    const artistWeight = new Map<string, { name: string; weight: number; imageUrl: string | null }>();
+    const addArtist = (a: { id: string; name: string; images?: SpImage[] }, w: number) => {
       const cur = artistWeight.get(a.id);
-      artistWeight.set(a.id, { name: a.name, weight: (cur?.weight ?? 0) + w });
+      artistWeight.set(a.id, { name: a.name, weight: (cur?.weight ?? 0) + w, imageUrl: cur?.imageUrl ?? pickImage(a.images) });
     };
 
     // Recent taste counts more than long-term taste.
@@ -120,12 +126,18 @@ export const spotify: MusicProvider = {
       const top = await api<{ items: SpTrack[] }>(token, `/me/top/tracks?time_range=${term}&limit=50`);
       top.items.forEach((t, i) => addTrack(t, tw * (1 - i / 50)));
     }
-    const recent = await api<{ items: { track: SpTrack }[] }>(token, `/me/player/recently-played?limit=50`);
+    const recent = await api<{ items: { track: SpTrack; played_at: string }[] }>(token, `/me/player/recently-played?limit=50`);
     recent.items.forEach((r) => addTrack(r.track, 0.5));
 
     return {
-      artists: [...artistWeight].map(([id, a]) => ({ name: a.name, genres: genres.get(id) ?? [], weight: a.weight })),
+      artists: [...artistWeight].map(([id, a]) => ({ name: a.name, genres: genres.get(id) ?? [], weight: a.weight, imageUrl: a.imageUrl })),
       tracks: [...trackWeight.values()].map(({ t, weight }) => ({ ...toTrack(t, genres), weight })),
+      recent: recent.items.filter((r) => r.track?.id).map((r) => ({
+        title: r.track.name,
+        artist: r.track.artists.map((a) => a.name).join(", "),
+        imageUrl: pickImage(r.track.album?.images),
+        playedAt: Date.parse(r.played_at),
+      })),
     };
   },
 

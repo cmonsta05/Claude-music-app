@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import RadarChart, { PALETTE } from "./RadarChart";
+import TasteChart3D from "./TasteChart3D";
+import { PALETTE } from "@/lib/colors";
 
 export interface MemberChart {
   id: string;
@@ -28,7 +29,8 @@ export default function GroupCompare({ members }: { members: MemberChart[] }) {
 
   return (
     <>
-      <RadarChart
+      <TasteChart3D
+        height={420}
         axes={axes}
         series={visible.map((m) => ({
           name: m.name,

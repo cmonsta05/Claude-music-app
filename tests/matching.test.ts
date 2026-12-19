@@ -13,8 +13,9 @@ const track = (ownerId: string, title: string, artist: string, genres: string[],
 describe("taste", () => {
   it("scales the top genre to 100 and keeps six corners", () => {
     const p = profileFromListening({
-      artists: "abcdefgh".split("").map((g, i) => ({ name: g, genres: [`genre ${g}`], weight: 8 - i })),
+      artists: "abcdefgh".split("").map((g, i) => ({ name: g, genres: [`genre ${g}`], weight: 8 - i, imageUrl: null })),
       tracks: [],
+      recent: [],
     });
     const top = topGenres(p);
     expect(top).toHaveLength(6);

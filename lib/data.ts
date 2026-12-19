@@ -3,7 +3,7 @@ import { getProvider, providers } from "./providers";
 import type { ProviderProfile, TokenSet } from "./providers/types";
 import type { PlaylistItem, PoolTrack } from "./matching";
 import { profileFromListening, trackKey, type GenreProfile } from "./taste";
-import { genresForArtists } from "./genres";
+import { cachedGenres, lookupInBackground, lookupRunning } from "./genres";
 
 const SYNC_EVERY_MS = 15 * 60 * 1000;
 
@@ -58,45 +58,91 @@ export function setPaused(userId: string, paused: boolean) {
 }
 
 /** Pulls recent listening and rebuilds the taste profile. Skipped while paused or if synced recently. */
-export async function syncListening(userId: string, force = false, budgetMs = 20_000): Promise<boolean> {
-  const u = db().prepare("SELECT tracking_paused, last_synced_at, genres_pending FROM users WHERE id = ?").get(userId) as
-    | { tracking_paused: number; last_synced_at: number | null; genres_pending: number }
+export async function syncListening(userId: string, force = false): Promise<boolean> {
+  const u = db().prepare("SELECT tracking_paused, last_synced_at FROM users WHERE id = ?").get(userId) as
+    | { tracking_paused: number; last_synced_at: number | null }
     | undefined;
   if (!u || u.tracking_paused) return false;
-  if (!force && !u.genres_pending && u.last_synced_at && now() - u.last_synced_at < SYNC_EVERY_MS) return false;
+  if (!force && u.last_synced_at && now() - u.last_synced_at < SYNC_EVERY_MS) return false;
 
   const { provider, token } = await serviceFor(userId);
   const snap = await provider.listening(token);
 
-  // Fill in genres the service didn't provide, biggest artists first.
-  const needGenres = [...snap.artists].filter((a) => !a.genres.length).sort((x, y) => y.weight - x.weight).map((a) => a.name);
-  const { genres: looked, complete } = await genresForArtists(needGenres, budgetMs);
-  for (const a of snap.artists) if (!a.genres.length) a.genres = looked.get(a.name) ?? [];
-  const byName = new Map(snap.artists.map((a) => [a.name, a.genres]));
-  for (const t of snap.tracks) {
-    if (!t.genres.length) t.genres = [...new Set(t.artistNames.flatMap((n) => byName.get(n) ?? looked.get(n) ?? []))];
-  }
-  const profile = profileFromListening(snap);
-
   const d = db();
   d.transaction(() => {
-    d.prepare("DELETE FROM user_genres WHERE user_id = ?").run(userId);
-    const g = d.prepare("INSERT INTO user_genres (user_id, genre, weight) VALUES (?, ?, ?)");
-    for (const [genre, w] of Object.entries(profile)) g.run(userId, genre, w);
-
     d.prepare("DELETE FROM user_tracks WHERE user_id = ?").run(userId);
     const t = d.prepare(
-      `INSERT INTO user_tracks (user_id, track_key, provider, provider_track_id, isrc, title, artist, genres, weight)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO user_tracks (user_id, track_key, provider, provider_track_id, isrc, title, artist, artist_names, genres, weight, image_url)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (user_id, track_key) DO UPDATE SET weight = weight + excluded.weight`,
     );
     for (const tr of snap.tracks) {
-      t.run(userId, trackKey(tr), provider.id, tr.providerTrackId, tr.isrc, tr.title, tr.artist, JSON.stringify(tr.genres), tr.weight);
+      t.run(userId, trackKey(tr), provider.id, tr.providerTrackId, tr.isrc, tr.title, tr.artist,
+        JSON.stringify(tr.artistNames), JSON.stringify(tr.genres), tr.weight, tr.imageUrl);
     }
-    // If some artists' genres are still being looked up, the next visit carries on right away.
-    d.prepare("UPDATE users SET last_synced_at = ?, genres_pending = ? WHERE id = ?").run(now(), complete ? 0 : 1, userId);
+
+    d.prepare("DELETE FROM user_artists WHERE user_id = ?").run(userId);
+    const a = d.prepare(
+      `INSERT INTO user_artists (user_id, name, weight, genres, image_url) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT (user_id, name) DO UPDATE SET weight = weight + excluded.weight`,
+    );
+    for (const ar of snap.artists) a.run(userId, ar.name, ar.weight, JSON.stringify(ar.genres), ar.imageUrl);
+
+    d.prepare("DELETE FROM user_recent WHERE user_id = ?").run(userId);
+    const r = d.prepare("INSERT OR IGNORE INTO user_recent (user_id, played_at, title, artist, image_url) VALUES (?, ?, ?, ?, ?)");
+    for (const p of snap.recent) r.run(userId, p.playedAt, p.title, p.artist, p.imageUrl);
+    d.prepare("UPDATE users SET last_synced_at = ? WHERE id = ?").run(now(), userId);
   })();
+
+  startGenreLookups(userId);
   return true;
+}
+
+/**
+ * Uses genres we already know right away and looks up the rest in the background (biggest artists first).
+ * Safe to call again, e.g. if the app restarted mid-lookup. Returns true while lookups are running.
+ */
+export function startGenreLookups(userId: string): boolean {
+  const d = db();
+  if (lookupRunning(userId)) return true;
+  const missing = applyGenres(userId);
+  d.prepare("UPDATE users SET genres_pending = ? WHERE id = ?").run(missing.length ? 1 : 0, userId);
+  if (!missing.length) return false;
+  lookupInBackground(userId, missing, (done) => {
+    applyGenres(userId);
+    if (done) d.prepare("UPDATE users SET genres_pending = 0 WHERE id = ?").run(userId);
+  });
+  return true;
+}
+
+/**
+ * Fills in artist and song genres from the cache and rebuilds the taste profile.
+ * Returns the artists still missing genres, most-listened first.
+ */
+export function applyGenres(userId: string): string[] {
+  const d = db();
+  const artists = (d.prepare("SELECT name, weight, genres FROM user_artists WHERE user_id = ? ORDER BY weight DESC").all(userId) as
+    { name: string; weight: number; genres: string }[]).map((a) => ({ ...a, genres: JSON.parse(a.genres) as string[] }));
+  const { found, missing } = cachedGenres(artists.filter((a) => !a.genres.length).map((a) => a.name));
+  for (const a of artists) if (!a.genres.length) a.genres = found.get(a.name) ?? [];
+  const byName = new Map(artists.map((a) => [a.name, a.genres]));
+  const profile = profileFromListening({ artists: artists.map((a) => ({ ...a, imageUrl: null })), tracks: [], recent: [] });
+
+  const tracks = d.prepare("SELECT track_key, artist_names FROM user_tracks WHERE user_id = ?").all(userId) as
+    { track_key: string; artist_names: string | null }[];
+  d.transaction(() => {
+    const ua = d.prepare("UPDATE user_artists SET genres = ? WHERE user_id = ? AND name = ?");
+    for (const a of artists) ua.run(JSON.stringify(a.genres), userId, a.name);
+    const ut = d.prepare("UPDATE user_tracks SET genres = ? WHERE user_id = ? AND track_key = ?");
+    for (const t of tracks) {
+      const names: string[] = t.artist_names ? JSON.parse(t.artist_names) : [];
+      ut.run(JSON.stringify([...new Set(names.flatMap((n) => byName.get(n) ?? []))]), userId, t.track_key);
+    }
+    d.prepare("DELETE FROM user_genres WHERE user_id = ?").run(userId);
+    const g = d.prepare("INSERT INTO user_genres (user_id, genre, weight) VALUES (?, ?, ?)");
+    for (const [genre, w] of Object.entries(profile)) g.run(userId, genre, w);
+  })();
+  return missing;
 }
 
 export function getProfile(userId: string): GenreProfile {
@@ -107,12 +153,12 @@ export function getProfile(userId: string): GenreProfile {
 export function getPoolTracks(userId: string): PoolTrack[] {
   const rows = db().prepare("SELECT * FROM user_tracks WHERE user_id = ?").all(userId) as {
     track_key: string; provider: string; provider_track_id: string; isrc: string | null;
-    title: string; artist: string; genres: string; weight: number;
+    title: string; artist: string; genres: string; weight: number; image_url: string | null;
   }[];
   return rows.map((r) => ({
     key: r.track_key,
     ownerId: userId,
-    ref: { provider: r.provider, providerTrackId: r.provider_track_id, isrc: r.isrc, title: r.title, artist: r.artist },
+    ref: { provider: r.provider, providerTrackId: r.provider_track_id, isrc: r.isrc, title: r.title, artist: r.artist, imageUrl: r.image_url },
     genres: JSON.parse(r.genres),
     weight: r.weight,
   }));
@@ -196,7 +242,13 @@ export function setMute(groupId: string, muterId: string, mutedUserId: string, g
 // ---------- saving ----------
 
 /** Finds each song on the user's own service (it may have come from a friend on another) and saves the playlist. */
-export async function savePlaylist(userId: string, name: string, description: string, items: PlaylistItem[]) {
+export async function savePlaylist(
+  userId: string,
+  name: string,
+  description: string,
+  items: PlaylistItem[],
+  meta: { kind: "solo" | "group"; groupId?: string; genres: string[] },
+) {
   const { provider, token } = await serviceFor(userId);
   const ids: string[] = [];
   for (const item of items) {
@@ -205,7 +257,60 @@ export async function savePlaylist(userId: string, name: string, description: st
   }
   if (!ids.length) throw new Error("None of these songs could be found on your service");
   const url = await provider.createPlaylist(token, name, description, ids);
+  const images = [...new Set(items.map((i) => i.ref.imageUrl).filter(Boolean))].slice(0, 4);
+  db().prepare(
+    `INSERT INTO saved_playlists (id, user_id, name, kind, group_id, genres, track_count, images, url, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(newId(), userId, name, meta.kind, meta.groupId ?? null, JSON.stringify(meta.genres.slice(0, 8)), ids.length, JSON.stringify(images), url, now());
   return { url, saved: ids.length, skipped: items.length - ids.length };
+}
+
+// ---------- live page + library ----------
+
+export interface ArtistStat { name: string; weight: number; genres: string[]; imageUrl: string | null }
+export function topArtists(userId: string, n = 10): ArtistStat[] {
+  return (db().prepare("SELECT name, weight, genres, image_url FROM user_artists WHERE user_id = ? ORDER BY weight DESC LIMIT ?").all(userId, n) as
+    { name: string; weight: number; genres: string; image_url: string | null }[]).map((r) => ({
+    name: r.name, weight: r.weight, genres: JSON.parse(r.genres), imageUrl: r.image_url,
+  }));
+}
+
+export interface RecentPlay { title: string; artist: string; imageUrl: string | null; playedAt: number }
+export function recentPlays(userId: string, n = 12): RecentPlay[] {
+  return (db().prepare("SELECT title, artist, image_url, played_at FROM user_recent WHERE user_id = ? ORDER BY played_at DESC LIMIT ?").all(userId, n) as
+    { title: string; artist: string; image_url: string | null; played_at: number }[]).map((r) => ({
+    title: r.title, artist: r.artist, imageUrl: r.image_url, playedAt: r.played_at,
+  }));
+}
+
+export function listeningStats(userId: string) {
+  const d = db();
+  const one = (sql: string) => (d.prepare(sql).get(userId) as { n: number }).n;
+  return {
+    songs: one("SELECT COUNT(*) AS n FROM user_tracks WHERE user_id = ?"),
+    artists: one("SELECT COUNT(*) AS n FROM user_artists WHERE user_id = ?"),
+    genres: one("SELECT COUNT(*) AS n FROM user_genres WHERE user_id = ?"),
+    playlists: one("SELECT COUNT(*) AS n FROM saved_playlists WHERE user_id = ?"),
+  };
+}
+
+export interface SavedPlaylist {
+  id: string; name: string; kind: "solo" | "group"; groupId: string | null; groupName: string | null;
+  genres: string[]; trackCount: number; images: string[]; url: string; createdAt: number;
+}
+export function savedPlaylists(userId: string): SavedPlaylist[] {
+  return (db().prepare(
+    `SELECT p.*, g.name AS group_name FROM saved_playlists p LEFT JOIN groups g ON g.id = p.group_id
+     WHERE p.user_id = ? ORDER BY p.created_at DESC`,
+  ).all(userId) as Record<string, unknown>[]).map((r) => ({
+    id: r.id as string, name: r.name as string, kind: r.kind as "solo" | "group", groupId: (r.group_id as string) ?? null,
+    groupName: (r.group_name as string) ?? null, genres: JSON.parse(r.genres as string), trackCount: r.track_count as number,
+    images: JSON.parse(r.images as string), url: r.url as string, createdAt: r.created_at as number,
+  }));
+}
+
+export function deleteSavedPlaylist(userId: string, id: string) {
+  db().prepare("DELETE FROM saved_playlists WHERE id = ? AND user_id = ?").run(id, userId);
 }
 
 export const providerNames = Object.fromEntries(Object.values(providers).map((p) => [p.id, p.name]));

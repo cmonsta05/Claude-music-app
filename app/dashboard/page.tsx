@@ -1,73 +1,144 @@
-import Link from "next/link";
-import RadarChart, { PALETTE } from "@/components/RadarChart";
+/* eslint-disable @next/next/no-img-element */
+import TasteChart3D from "@/components/TasteChart3D";
 import AutoRefresh from "@/components/AutoRefresh";
+import Avatar from "@/components/Avatar";
+import CountUp from "@/components/CountUp";
 import { currentUser, requireUser } from "@/lib/session";
-import { getProfile, groupsFor, syncListening } from "@/lib/data";
+import { getProfile, listeningStats, recentPlays, startGenreLookups, syncListening, topArtists } from "@/lib/data";
 import { topGenres } from "@/lib/taste";
+import { PALETTE } from "@/lib/colors";
+import { timeAgo } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
-export default async function Dashboard() {
+export default async function Live() {
   const user = await requireUser("/dashboard");
   // Refreshes from the music service at most every 15 minutes, and never while paused.
-  const syncOk = await syncListening(user.id).then(() => true, (e) => (console.error("Sync failed", e), false));
-  const fresh = (await currentUser()) ?? user;
-  // Only keep auto-refreshing while lookups are actually making progress.
-  const pending = syncOk && Boolean(fresh.genres_pending) && !fresh.tracking_paused;
-  const top = topGenres(getProfile(user.id));
-  const groups = groupsFor(user.id);
-  const paused = Boolean(user.tracking_paused);
+  await syncListening(user.id).catch((e) => console.error("Sync failed", e));
+  const me = (await currentUser()) ?? user;
+  const paused = Boolean(me.tracking_paused);
+  // Keep refreshing the page while genres are being looked up in the background.
+  const pending = Boolean(me.genres_pending) && !paused && startGenreLookups(user.id);
+
+  const profile = getProfile(user.id);
+  const total = Object.values(profile).reduce((a, b) => a + b, 0) || 1;
+  const top = topGenres(profile);
+  const artists = topArtists(user.id, 12);
+  const recent = recentPlays(user.id, 10);
+  const stats = listeningStats(user.id);
+  const backdrop = artists.find((a) => a.imageUrl)?.imageUrl;
 
   return (
-    <>
-      <h1>Hey <span className="gradient-text">{user.display_name}</span></h1>
-      <div className="grid">
-        <section className="panel">
-          <h2>Your taste chart</h2>
-          <RadarChart axes={top.map((t) => t.genre)} series={[{ name: "You", color: PALETTE[0], values: top.map((t) => t.score) }]} />
-          <div className="row" style={{ marginTop: 16 }}>
-            <form action="/api/me/sync" method="post">
-              <button type="submit" disabled={paused}>Refresh now</button>
-            </form>
-            <form action="/api/me/pause" method="post">
-              <input type="hidden" name="paused" value={paused ? "0" : "1"} />
-              <button className="ghost" type="submit">{paused ? "Resume tracking" : "Pause tracking"}</button>
-            </form>
+    <div className="page">
+      <div className="page-head">
+        <div>
+          <div className="eyebrow">Live taste profile</div>
+          <h1 style={{ marginTop: 8 }}>Hey <span className="gradient-text">{me.display_name}</span></h1>
+        </div>
+        <div className="row">
+          <span className={`pill ${paused ? "paused" : ""}`}>
+            <span className="pulse" /> {paused ? "Tracking paused" : "Tracking live"}
+          </span>
+          <form action="/api/me/sync" method="post">
+            <button className="ghost" type="submit" disabled={paused}>Refresh</button>
+          </form>
+          <form action="/api/me/pause" method="post">
+            <input type="hidden" name="paused" value={paused ? "0" : "1"} />
+            <button type="submit">{paused ? "Resume tracking" : "Pause tracking"}</button>
+          </form>
+        </div>
+      </div>
+
+      <div className="stats">
+        {[["Songs mapped", stats.songs], ["Artists", stats.artists], ["Genres", stats.genres], ["Playlists made", stats.playlists]].map(([label, n], i) => (
+          <div className="stat reveal" key={label} style={{ "--i": i } as React.CSSProperties}>
+            <div className="num gradient-text"><CountUp value={n as number} /></div>
+            <div className="label">{label}</div>
           </div>
+        ))}
+      </div>
+
+      <div className="live-grid">
+        <section className="panel chart-stage reveal" style={{ "--i": 2 } as React.CSSProperties}>
+          {backdrop && <div className="chart-backdrop" style={{ backgroundImage: `url(${backdrop})` }} />}
+          <div className="panel-head">
+            <h2>Your taste in 3D</h2>
+            <span className="muted small">
+              {me.last_synced_at ? `Updated ${timeAgo(me.last_synced_at)}` : "Not synced yet"}
+            </span>
+          </div>
+          <TasteChart3D
+            axes={top.map((t) => t.genre)}
+            series={[{ name: "You", color: PALETTE[0], values: top.map((t) => t.score) }]}
+            live={!paused}
+          />
           {pending && (
-            <p className="small status">
-              <span className="pulse" /> Mapping more of your artists. The chart fills in on its own.
+            <p className="small muted row" style={{ justifyContent: "center" }}>
+              <span className="pill"><span className="pulse" /> Mapping your artists&apos; genres. The chart grows as it goes.</span>
               <AutoRefresh afterMs={4000} />
             </p>
           )}
-          <p className="muted small status">
-            <span className={`pulse ${paused ? "paused" : ""}`} />
-            {paused
-              ? "Tracking is paused. Your chart stays as it is until you resume."
-              : `Updates as you listen. Last updated ${fresh.last_synced_at ? new Date(fresh.last_synced_at).toLocaleString() : "never"}.`}
-          </p>
         </section>
 
-        <section className="panel">
-          <h2>Your groups</h2>
-          {groups.length ? (
+        <section className="panel reveal" style={{ "--i": 3 } as React.CSSProperties}>
+          <div className="panel-head"><h2>Genre breakdown</h2></div>
+          {top.length ? (
+            <div className="bars">
+              {top.map((g, i) => (
+                <div key={g.genre}>
+                  <div className="bar-top">
+                    <span>{g.genre}</span>
+                    <span>{Math.round(((profile[g.genre] ?? 0) / total) * 100)}%</span>
+                  </div>
+                  <div className="bar">
+                    <i style={{ width: `${g.score}%`, background: `linear-gradient(90deg, ${PALETTE[i % PALETTE.length]}, ${PALETTE[(i + 2) % PALETTE.length]})`, "--i": i } as React.CSSProperties} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="muted">Your genres show up here once your listening is mapped.</p>
+          )}
+          <p className="muted small" style={{ marginTop: 18 }}>
+            {paused ? "Paused: your chart stays as it is until you resume." : "Updates as you listen, every 15 minutes while the app is open."}
+          </p>
+        </section>
+      </div>
+
+      <div className="grid-2" style={{ marginTop: 20 }}>
+        <section className="panel reveal" style={{ "--i": 4 } as React.CSSProperties}>
+          <div className="panel-head"><h2>Top artists right now</h2></div>
+          {artists.length ? (
+            <div className="artists">
+              {artists.map((a, i) => (
+                <div className="artist" key={a.name}>
+                  <div className="artist-wrap">
+                    <span className="rank">{i + 1}</span>
+                    <Avatar name={a.name} src={a.imageUrl} />
+                  </div>
+                  <b>{a.name}</b>
+                  <small>{a.genres[0] ?? "\u00a0"}</small>
+                </div>
+              ))}
+            </div>
+          ) : <p className="muted">No artists yet.</p>}
+        </section>
+
+        <section className="panel reveal" style={{ "--i": 5 } as React.CSSProperties}>
+          <div className="panel-head"><h2>Recently played</h2></div>
+          {recent.length ? (
             <ul className="tracks">
-              {groups.map((g) => (
-                <li key={g.id}>
-                  <Link href={`/groups/${g.id}`}>{g.name}</Link>
-                  <span className="meta">{g.members} {g.members === 1 ? "member" : "members"}</span>
+              {recent.map((r) => (
+                <li key={r.playedAt}>
+                  <div className="thumb">{r.imageUrl && <img src={r.imageUrl} alt="" loading="lazy" />}</div>
+                  <div className="track-main"><b>{r.title}</b><span>{r.artist}</span></div>
+                  <span className="meta">{timeAgo(r.playedAt)}</span>
                 </li>
               ))}
             </ul>
-          ) : (
-            <p className="muted">No groups yet. Make one and send the invite link to your group chat.</p>
-          )}
-          <form action="/api/groups" method="post" className="row" style={{ marginTop: 16 }}>
-            <input type="text" name="name" placeholder="Group name" maxLength={60} required />
-            <button type="submit">Create group</button>
-          </form>
+          ) : <p className="muted">Nothing played recently.</p>}
         </section>
       </div>
-    </>
+    </div>
   );
 }

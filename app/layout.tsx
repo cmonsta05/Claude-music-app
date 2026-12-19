@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { Orbitron, Space_Grotesk } from "next/font/google";
+import { Sora, Manrope } from "next/font/google";
 import "./globals.css";
-
-const display = Orbitron({ subsets: ["latin"], variable: "--font-display" });
-const body = Space_Grotesk({ subsets: ["latin"], variable: "--font-body" });
 import { currentUser } from "@/lib/session";
+import Sidebar from "@/components/Sidebar";
+
+const display = Sora({ subsets: ["latin"], variable: "--font-display" });
+const body = Manrope({ subsets: ["latin"], variable: "--font-body" });
 
 export const metadata: Metadata = {
   title: "Taste Map",
@@ -17,19 +17,16 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang="en" className={`${display.variable} ${body.variable}`}>
       <body>
-        <header className="top">
-          <Link href={user ? "/dashboard" : "/"} className="brand">Taste Map</Link>
-          {user && (
-            <>
-              <Link href="/dashboard">My chart</Link>
-              <Link href="/build">Build a playlist</Link>
-              <form action="/api/auth/logout" method="post">
-                <button className="ghost" type="submit">Sign out</button>
-              </form>
-            </>
-          )}
-        </header>
-        <main>{children}</main>
+        <div className="aurora" aria-hidden><span /><span /><span /></div>
+        <div className="stars" aria-hidden />
+        {user ? (
+          <div className="shell">
+            <Sidebar name={user.display_name} imageUrl={user.image_url} />
+            <main className="content">{children}</main>
+          </div>
+        ) : (
+          <main>{children}</main>
+        )}
       </body>
     </html>
   );
