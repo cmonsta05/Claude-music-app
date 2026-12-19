@@ -219,7 +219,7 @@ export default function TasteChartScene({ axes, series, live = false, height = 4
       <Canvas camera={{ position: [0, 3.3, 3.9], fov: 45 }} dpr={[1, 2]} gl={{ antialias: true, alpha: true }}>
         <ambientLight intensity={0.6} />
         <pointLight position={[3, 4, 2]} intensity={30} color="#a8b4ff" />
-        <pointLight position={[-3, 2, -2]} intensity={20} color="#3ee6c4" />
+        <pointLight position={[-3, 2, -2]} intensity={20} color="#a78bfa" />
         <group ref={floor} position={[0, solo ? -0.3 : -offset - 0.1, 0]}>
           <Grid axes={axes} />
           {live && <Pulse color={series[0]?.color ?? "#a78bfa"} />}
