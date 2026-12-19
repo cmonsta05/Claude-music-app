@@ -27,6 +27,7 @@ export default async function Live() {
   const recent = recentPlays(user.id, 10);
   const stats = listeningStats(user.id);
   const backdrop = artists.find((a) => a.imageUrl)?.imageUrl;
+  const constellation = topArtists(user.id, 36).map((a) => ({ name: a.name, genres: a.genres, weight: a.weight }));
 
   return (
     <div className="page">
@@ -52,7 +53,7 @@ export default async function Live() {
       <div className="stats">
         {[["Songs mapped", stats.songs], ["Artists", stats.artists], ["Genres", stats.genres], ["Playlists made", stats.playlists]].map(([label, n], i) => (
           <div className="stat reveal" key={label} style={{ "--i": i } as React.CSSProperties}>
-            <div className="num gradient-text"><CountUp value={n as number} /></div>
+            <div className="num"><CountUp value={n as number} /></div>
             <div className="label">{label}</div>
           </div>
         ))}
@@ -71,6 +72,7 @@ export default async function Live() {
             axes={top.map((t) => t.genre)}
             series={[{ name: "You", color: PALETTE[0], values: top.map((t) => t.score) }]}
             live={!paused}
+            artists={constellation}
           />
           {pending && (
             <p className="small muted row" style={{ justifyContent: "center" }}>
@@ -91,7 +93,7 @@ export default async function Live() {
                     <span>{Math.round(((profile[g.genre] ?? 0) / total) * 100)}%</span>
                   </div>
                   <div className="bar">
-                    <i style={{ width: `${g.score}%`, background: `linear-gradient(90deg, ${PALETTE[i % PALETTE.length]}, ${PALETTE[(i + 2) % PALETTE.length]})`, "--i": i } as React.CSSProperties} />
+                    <i style={{ width: `${g.score}%`, background: PALETTE[i % PALETTE.length], "--i": i } as React.CSSProperties} />
                   </div>
                 </div>
               ))}

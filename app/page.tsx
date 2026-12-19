@@ -12,13 +12,19 @@ const DEMO = [
   { name: "Friend", color: PALETTE[1], values: [40, 95, 30, 62, 20, 74] },
 ];
 
+const DEMO_ARTISTS = [
+  ["The Meters", "funk"], ["Vulfpeck", "funk"], ["Khruangbin", "funk"], ["Led Zeppelin", "classic rock"], ["Steely Dan", "classic rock"],
+  ["D'Angelo", "neo soul"], ["Erykah Badu", "neo soul"], ["Tame Impala", "indie pop"], ["Glass Animals", "indie pop"],
+  ["Snarky Puppy", "jazz fusion"], ["Daft Punk", "new age pop"], ["MGMT", "new age pop"],
+].map(([name, g], i) => ({ name, genres: [g], weight: 5 - i * 0.3 }));
+
 export default async function Home({ searchParams }: { searchParams: Promise<{ next?: string; error?: string }> }) {
   const { next, error } = await searchParams;
   if (await currentUser()) redirect(safeNext(next));
   const q = next ? `?next=${encodeURIComponent(safeNext(next))}` : "";
   return (
     <div className="hero page">
-      <div className="row" style={{ justifyContent: "center", gap: 10, fontFamily: "var(--display)", fontWeight: 700, fontSize: 18 }}>
+      <div className="row" style={{ justifyContent: "center", gap: 10, fontWeight: 700, fontSize: 18 }}>
         <span className="brand-mark" /> Taste Map
       </div>
       <h1>
@@ -40,7 +46,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ n
         ))}
       </div>
       <div className="chart-preview panel">
-        <TasteChart3D axes={DEMO_AXES} series={DEMO} live height={400} />
+        <TasteChart3D axes={DEMO_AXES} series={DEMO} live height={400} artists={DEMO_ARTISTS} />
       </div>
     </div>
   );

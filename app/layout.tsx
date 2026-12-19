@@ -1,11 +1,10 @@
 import type { Metadata } from "next";
-import { Sora, Manrope } from "next/font/google";
+import { Inter } from "next/font/google";
 import "./globals.css";
 import { currentUser } from "@/lib/session";
 import Sidebar from "@/components/Sidebar";
 
-const display = Sora({ subsets: ["latin"], variable: "--font-display" });
-const body = Manrope({ subsets: ["latin"], variable: "--font-body" });
+const body = Inter({ subsets: ["latin"], variable: "--font-body" });
 
 export const metadata: Metadata = {
   title: "Taste Map",
@@ -15,7 +14,7 @@ export const metadata: Metadata = {
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const user = await currentUser();
   return (
-    <html lang="en" className={`${display.variable} ${body.variable}`}>
+    <html lang="en" className={body.variable}>
       <body>
         <div className="aurora" aria-hidden><span /><span /><span /></div>
         <div className="stars" aria-hidden />

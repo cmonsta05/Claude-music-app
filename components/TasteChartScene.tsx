@@ -48,15 +48,15 @@ function Grid({ axes }: { axes: string[] }) {
         <Line
           key={v}
           points={[...axes.map((_, i) => at(i, n, v)), at(0, n, v)]}
-          color="#7f8cff"
+          color="#8f8f8f"
           transparent
-          opacity={v === 100 ? 0.45 : 0.18}
+          opacity={v === 100 ? 0.35 : 0.12}
           lineWidth={1}
         />
       ))}
       {axes.map((g, i) => (
         <group key={g}>
-          <Line points={[new THREE.Vector3(0, 0, 0), at(i, n, 100)]} color="#7f8cff" transparent opacity={0.22} lineWidth={1} />
+          <Line points={[new THREE.Vector3(0, 0, 0), at(i, n, 100)]} color="#8f8f8f" transparent opacity={0.16} lineWidth={1} />
         </group>
       ))}
     </group>
@@ -103,9 +103,9 @@ function Layer({ values, color, y, delay, solo }: { values: number[]; color: str
         <meshPhysicalMaterial
           color={color}
           emissive={color}
-          emissiveIntensity={0.55}
+          emissiveIntensity={0.25}
           transparent
-          opacity={solo ? 0.5 : 0.35}
+          opacity={solo ? 0.18 : 0.14}
           roughness={0.15}
           metalness={0.1}
           clearcoat={1}
@@ -113,30 +113,75 @@ function Layer({ values, color, y, delay, solo }: { values: number[]; color: str
           depthWrite={false}
         />
       </mesh>
-      <Line points={outline} color={color} lineWidth={2.5} />
+      <Line points={outline} color={color} lineWidth={1.6} />
       {values.map((v, i) => {
         const p = at(i, n, Math.max(v, 4));
         const h = solo ? 0.15 + (v / 100) * 0.9 : 0.05;
         return (
           <group key={i} position={[p.x, 0, p.z]}>
             {solo && (
-              <mesh position={[0, h / 2, 0]}>
-                <cylinderGeometry args={[0.012, 0.012, h, 8]} />
-                <meshBasicMaterial color={color} transparent opacity={0.8} />
-              </mesh>
+              <Line points={[[0, 0, 0], [0, h, 0]]} color={color} transparent opacity={0.55} lineWidth={1} />
             )}
             <mesh position={[0, h, 0]}>
-              <sphereGeometry args={[0.045, 16, 16]} />
-              <meshBasicMaterial color="#ffffff" />
+              <sphereGeometry args={[0.05, 20, 20]} />
+              <meshBasicMaterial color={color} />
             </mesh>
             {/* Soft halo around each corner */}
             <mesh position={[0, h, 0]}>
-              <sphereGeometry args={[0.11, 16, 16]} />
-              <meshBasicMaterial color={color} transparent opacity={0.28} blending={THREE.AdditiveBlending} depthWrite={false} />
+              <sphereGeometry args={[0.12, 20, 20]} />
+              <meshBasicMaterial color={color} transparent opacity={0.16} blending={THREE.AdditiveBlending} depthWrite={false} />
             </mesh>
           </group>
         );
       })}
+    </group>
+  );
+}
+
+/**
+ * Obsidian-style graph: each artist is a small node linked to the genre corner it belongs to.
+ * Bigger nodes = artists you play more. Positions are seeded from the name so they don't jump around.
+ */
+function Constellation({ axes, artists }: { axes: string[]; artists: { name: string; genres: string[]; weight: number }[] }) {
+  const ref = useRef<THREE.Group>(null);
+  const n = axes.length;
+  const nodes = useMemo(() => {
+    const maxW = Math.max(...artists.map((a) => a.weight), 1e-9);
+    return artists.flatMap((a) => {
+      const gi = axes.findIndex((g) => a.genres.includes(g));
+      if (gi < 0) return [];
+      let h = 0;
+      for (const c of a.name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+      const r1 = (h % 1000) / 1000, r2 = ((h >>> 10) % 1000) / 1000, r3 = ((h >>> 20) % 1000) / 1000;
+      const spread = angle(gi, n) + (r1 - 0.5) * 0.9;
+      const dist = RADIUS * (1.02 + r2 * 0.38);
+      const pos = new THREE.Vector3(Math.cos(spread) * dist, 0.05 + r3 * 0.7, Math.sin(spread) * dist);
+      return [{ name: a.name, pos, hub: at(gi, n, 100, 0.02), size: 0.022 + (a.weight / maxW) * 0.035, phase: r1 * 6 }];
+    });
+  }, [axes, artists, n]);
+
+  useFrame(({ clock }) => {
+    if (ref.current) ref.current.position.y = Math.sin(clock.elapsedTime * 0.6) * 0.02;
+  });
+
+  return (
+    <group ref={ref}>
+      {nodes.map((nd) => (
+        <group key={nd.name}>
+          <Line points={[nd.hub, nd.pos]} color="#8f8f8f" transparent opacity={0.22} lineWidth={0.8} />
+          <mesh position={nd.pos}>
+            <sphereGeometry args={[nd.size, 14, 14]} />
+            <meshBasicMaterial color="#cfcfcf" transparent opacity={0.85} />
+          </mesh>
+        </group>
+      ))}
+      {/* genre hubs */}
+      {axes.map((g, i) => (
+        <mesh key={g} position={at(i, n, 100, 0.02)}>
+          <sphereGeometry args={[0.035, 14, 14]} />
+          <meshBasicMaterial color="#8f8f8f" />
+        </mesh>
+      ))}
     </group>
   );
 }
@@ -149,7 +194,7 @@ function Pulse({ color }: { color: string }) {
       if (!m) return;
       const t = (clock.elapsedTime * 0.35 + i / 3) % 1;
       m.scale.setScalar(0.1 + t * RADIUS * 1.15);
-      (m.material as THREE.MeshBasicMaterial).opacity = (1 - t) * 0.35;
+      (m.material as THREE.MeshBasicMaterial).opacity = (1 - t) * 0.18;
     });
   });
   return (
@@ -164,7 +209,7 @@ function Pulse({ color }: { color: string }) {
   );
 }
 
-export default function TasteChartScene({ axes, series, live = false, height = 440 }: ChartProps) {
+export default function TasteChartScene({ axes, series, live = false, height = 440, artists }: ChartProps) {
   const solo = series.length === 1;
   const floor = useRef<THREE.Group>(null);
   const labels = useRef<(HTMLDivElement | null)[]>([]);
@@ -177,7 +222,8 @@ export default function TasteChartScene({ axes, series, live = false, height = 4
         <pointLight position={[-3, 2, -2]} intensity={20} color="#3ee6c4" />
         <group ref={floor} position={[0, solo ? -0.3 : -offset - 0.1, 0]}>
           <Grid axes={axes} />
-          {live && <Pulse color={series[0]?.color ?? "#3ee6c4"} />}
+          {live && <Pulse color={series[0]?.color ?? "#a78bfa"} />}
+          {artists?.length ? <Constellation axes={axes} artists={artists} /> : null}
           {series.map((s, i) => (
             <Layer key={s.name} values={s.values} color={s.color} y={i * LAYER_GAP} delay={i * 0.18} solo={solo} />
           ))}

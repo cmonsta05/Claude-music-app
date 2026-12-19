@@ -10,6 +10,8 @@ export interface ChartProps {
   /** Show the "listening now" ripple. */
   live?: boolean;
   height?: number;
+  /** Optional artists drawn as small linked nodes around their genre, like a graph view. */
+  artists?: { name: string; genres: string[]; weight: number }[];
 }
 
 const Scene = dynamic(() => import("./TasteChartScene"), { ssr: false });
