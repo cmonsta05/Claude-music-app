@@ -186,3 +186,56 @@ export function groupPlaylist(opts: {
   items.push(...takeDiverse(pool, size - items.length, taken, variety));
   return interleave(items.sort((a, b) => b.score - a.score).slice(0, size));
 }
+
+/**
+ * Bridge playlist: starts fully in my taste and moves, song by song, into my friend's.
+ * Song k aims for a mix that's k/(n-1) of the way to the friend.
+ */
+export function bridgePlaylist(opts: {
+  me: { userId: string; profile: GenreProfile; tracks: PoolTrack[] };
+  friend: { userId: string; profile: GenreProfile; tracks: PoolTrack[] };
+  size: number;
+}): PlaylistItem[] {
+  const { me, friend, size } = opts;
+  const norm = (p: GenreProfile) => {
+    const max = Math.max(1e-9, ...Object.values(p));
+    return (genres: string[]) => Math.min(1, genres.reduce((s, g) => s + (p[g] ?? 0) / max, 0));
+  };
+  const mine = norm(me.profile);
+  const theirs = norm(friend.profile);
+  const pool = [...merge([...me.tracks, ...friend.tracks].map((t) => ({ t, contribution: t.weight }))).values()];
+  if (!pool.length) return [];
+  const maxScore = Math.max(...pool.map((i) => i.score));
+
+  // How far each song leans toward the friend: 0 = all me, 1 = all them.
+  const lean = new Map(pool.map((item) => {
+    const m = mine(item.genres), f = theirs(item.genres);
+    return [item.key, m + f > 0 ? f / (m + f) : 0.5];
+  }));
+  const relevance = (item: PlaylistItem) => Math.max(mine(item.genres), theirs(item.genres)) + 0.2 * (item.score / maxScore);
+
+  // For each step along the bridge, pick the song whose lean is closest to that step.
+  const taken = new Set<string>();
+  const variety = new Variety();
+  const out: PlaylistItem[] = [];
+  const n = Math.min(size, pool.length);
+  for (let k = 0; k < n; k++) {
+    const t = n === 1 ? 0.5 : k / (n - 1);
+    let best: PlaylistItem | null = null;
+    let bestScore = -Infinity;
+    for (const relaxed of [false, true]) {
+      for (const item of pool) {
+        if (taken.has(item.key) || !variety.allows(item.ref, relaxed)) continue;
+        const s = -Math.abs(lean.get(item.key)! - t) * 2 + relevance(item) * 0.3;
+        if (s > bestScore) { bestScore = s; best = item; }
+      }
+      if (best) break;
+    }
+    if (!best) break;
+    taken.add(best.key);
+    variety.add(best.ref);
+    out.push(best);
+  }
+  // Order so the playlist moves steadily from my side to theirs.
+  return out.sort((a, b) => lean.get(a.key)! - lean.get(b.key)!);
+}

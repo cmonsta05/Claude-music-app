@@ -13,6 +13,7 @@ export interface User {
   last_synced_at: number | null;
   genres_pending: number;
   sync_version: number;
+  phone: string | null;
 }
 
 export async function startSession(userId: string) {

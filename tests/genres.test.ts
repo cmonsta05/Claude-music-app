@@ -36,3 +36,18 @@ describe("background genre mapping", () => {
     vi.useRealTimers();
   });
 });
+
+describe("friends", () => {
+  it("finds people by exact phone number and shows their service", async () => {
+    const data = await import("@/lib/data");
+    const tok = { accessToken: "a", refreshToken: "r", expiresAt: Date.now() + 1e6 };
+    const a = data.upsertUserFromLogin("spotify", { providerUserId: "pa", displayName: "Ann", imageUrl: null }, tok);
+    const b = data.upsertUserFromLogin("spotify", { providerUserId: "pb", displayName: "Ben", imageUrl: null }, tok);
+    data.setPhone(b, "+1 (937) 555-0100");
+    expect(data.searchPeople(a, "937-555-0100").map((p) => [p.name, p.service])).toEqual([["Ben", "Spotify"]]);
+    expect(data.searchPeople(a, "937-555-0199")).toEqual([]);
+    data.addFriend(a, b);
+    expect(data.friendIds(b)).toContain(a);
+    expect(data.friendCards(a)[0].isFriend).toBe(true);
+  });
+});

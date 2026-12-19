@@ -36,6 +36,11 @@ export function trackKey(t: { title: string; artist: string }): string {
   return `${norm(t.artist.split(",")[0])}|${norm(t.title)}`;
 }
 
+/** Taste match as a friendly 0-100 score (square root spreads out the low end of cosine similarity). */
+export function tasteMatch(a: GenreProfile, b: GenreProfile): number {
+  return Math.round(Math.sqrt(Math.max(0, cosine(a, b))) * 100);
+}
+
 export function cosine(a: GenreProfile, b: GenreProfile): number {
   let dot = 0, na = 0, nb = 0;
   for (const [g, w] of Object.entries(a)) {

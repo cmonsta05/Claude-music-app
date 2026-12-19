@@ -2,7 +2,7 @@ import { db, newId, now } from "./db";
 import { getProvider, providers } from "./providers";
 import type { ProviderProfile, TokenSet } from "./providers/types";
 import type { PlaylistItem, PoolTrack } from "./matching";
-import { profileFromListening, trackKey, type GenreProfile } from "./taste";
+import { profileFromListening, tasteMatch, trackKey, type GenreProfile } from "./taste";
 import { cachedGenres, lookupInBackground, lookupRunning } from "./genres";
 
 const SYNC_EVERY_MS = 15 * 60 * 1000;
@@ -145,6 +145,7 @@ export function applyGenres(userId: string): string[] {
     d.prepare("DELETE FROM user_genres WHERE user_id = ?").run(userId);
     const g = d.prepare("INSERT INTO user_genres (user_id, genre, weight) VALUES (?, ?, ?)");
     for (const [genre, w] of Object.entries(profile)) g.run(userId, genre, w);
+    saveWeek(userId, profile);
   })();
   return missing;
 }
@@ -173,13 +174,104 @@ export function heardKeys(userId: string): Set<string> {
   return new Set(rows.map((r) => r.track_key));
 }
 
-/** v1 matches among friends: everyone who shares at least one group with the user. */
+/** Friends: people added directly, plus everyone who shares a group with the user. */
 export function friendIds(userId: string): string[] {
   const rows = db().prepare(
-    `SELECT DISTINCT b.user_id FROM group_members a JOIN group_members b ON a.group_id = b.group_id
-     WHERE a.user_id = ? AND b.user_id != ?`,
-  ).all(userId, userId) as { user_id: string }[];
-  return rows.map((r) => r.user_id);
+    `SELECT b.user_id AS id FROM group_members a JOIN group_members b ON a.group_id = b.group_id
+     WHERE a.user_id = ? AND b.user_id != ?
+     UNION SELECT friend_id AS id FROM friendships WHERE user_id = ?`,
+  ).all(userId, userId, userId) as { id: string }[];
+  return rows.map((r) => r.id);
+}
+
+export function addFriend(userId: string, friendId: string) {
+  const d = db();
+  const ins = d.prepare("INSERT OR IGNORE INTO friendships (user_id, friend_id, created_at) VALUES (?, ?, ?)");
+  d.transaction(() => { ins.run(userId, friendId, now()); ins.run(friendId, userId, now()); })();
+}
+
+export function removeFriend(userId: string, friendId: string) {
+  db().prepare("DELETE FROM friendships WHERE (user_id = ? AND friend_id = ?) OR (user_id = ? AND friend_id = ?)").run(userId, friendId, friendId, userId);
+}
+
+/** Keeps the last 10 digits so "+1 (937) 555-0100" and "9375550100" match. */
+export const normalizePhone = (raw: string) => raw.replace(/\D/g, "").slice(-10);
+
+export function setPhone(userId: string, raw: string) {
+  const p = normalizePhone(raw);
+  db().prepare("UPDATE users SET phone = ? WHERE id = ?").run(p.length >= 7 ? p : null, userId);
+}
+
+export interface PersonCard {
+  id: string; name: string; imageUrl: string | null; service: string; match: number; isFriend: boolean;
+}
+
+function personCards(viewerId: string, rows: { id: string; display_name: string; image_url: string | null; provider: string | null }[]): PersonCard[] {
+  const mine = getProfile(viewerId);
+  const friends = new Set(friendIds(viewerId));
+  return rows.map((r) => ({
+    id: r.id, name: r.display_name, imageUrl: r.image_url, service: providerNames[r.provider ?? ""] ?? r.provider ?? "Unknown",
+    match: tasteMatch(mine, getProfile(r.id)), isFriend: friends.has(r.id),
+  }));
+}
+
+const PERSON_SQL = `SELECT u.id, u.display_name, u.image_url, (SELECT provider FROM accounts WHERE user_id = u.id LIMIT 1) AS provider FROM users u`;
+
+/**
+ * Finds people on the app by name, or by exact phone number (only an exact number match is shown,
+ * so numbers can't be fished for). Each result says which music service they use.
+ */
+export function searchPeople(viewerId: string, q: string): PersonCard[] {
+  const digits = normalizePhone(q);
+  const rows = digits.length >= 7
+    ? db().prepare(`${PERSON_SQL} WHERE u.phone = ? AND u.id != ?`).all(digits, viewerId)
+    : q.trim().length >= 2
+      ? db().prepare(`${PERSON_SQL} WHERE u.display_name LIKE ? AND u.id != ? LIMIT 20`).all(`%${q.trim()}%`, viewerId)
+      : [];
+  return personCards(viewerId, rows as never);
+}
+
+export function friendCards(viewerId: string): PersonCard[] {
+  const ids = friendIds(viewerId);
+  if (!ids.length) return [];
+  const rows = db().prepare(`${PERSON_SQL} WHERE u.id IN (${ids.map(() => "?").join(",")})`).all(...ids);
+  return personCards(viewerId, rows as never).sort((a, b) => b.match - a.match);
+}
+
+// ---------- weekly recap ----------
+
+const weekOf = (ms: number) => {
+  const d = new Date(ms);
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - d.getDay()); // back to Sunday
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
+const shares = (p: GenreProfile) => {
+  const total = Object.values(p).reduce((a, b) => a + b, 0) || 1;
+  return Object.fromEntries(Object.entries(p).sort((a, b) => b[1] - a[1]).slice(0, 40).map(([g, w]) => [g, w / total]));
+};
+
+function saveWeek(userId: string, profile: GenreProfile) {
+  if (!Object.keys(profile).length) return;
+  db().prepare(
+    `INSERT INTO taste_weeks (user_id, week, profile) VALUES (?, ?, ?)
+     ON CONFLICT (user_id, week) DO UPDATE SET profile = excluded.profile`,
+  ).run(userId, weekOf(now()), JSON.stringify(shares(profile)));
+}
+
+/** Change in each genre's share of listening since the most recent earlier week, in percentage points. */
+export function weeklyChange(userId: string): { since: string; change: Record<string, number> } | null {
+  const prev = db().prepare("SELECT week, profile FROM taste_weeks WHERE user_id = ? AND week < ? ORDER BY week DESC LIMIT 1")
+    .get(userId, weekOf(now())) as { week: string; profile: string } | undefined;
+  if (!prev) return null;
+  const before: Record<string, number> = JSON.parse(prev.profile);
+  const nowShares = shares(getProfile(userId));
+  const change: Record<string, number> = {};
+  for (const g of new Set([...Object.keys(before), ...Object.keys(nowShares)])) {
+    change[g] = Math.round(((nowShares[g] ?? 0) - (before[g] ?? 0)) * 100);
+  }
+  return { since: prev.week, change };
 }
 
 // ---------- groups ----------
@@ -251,7 +343,7 @@ export async function savePlaylist(
   name: string,
   description: string,
   items: PlaylistItem[],
-  meta: { kind: "solo" | "group"; groupId?: string; genres: string[] },
+  meta: { kind: "solo" | "group" | "bridge"; groupId?: string; genres: string[] },
 ) {
   const { provider, token } = await serviceFor(userId);
   const ids: string[] = [];
@@ -300,7 +392,7 @@ export function listeningStats(userId: string) {
 }
 
 export interface SavedPlaylist {
-  id: string; name: string; kind: "solo" | "group"; groupId: string | null; groupName: string | null;
+  id: string; name: string; kind: "solo" | "group" | "bridge"; groupId: string | null; groupName: string | null;
   genres: string[]; trackCount: number; images: string[]; url: string; createdAt: number;
 }
 export function savedPlaylists(userId: string): SavedPlaylist[] {
@@ -308,7 +400,7 @@ export function savedPlaylists(userId: string): SavedPlaylist[] {
     `SELECT p.*, g.name AS group_name FROM saved_playlists p LEFT JOIN groups g ON g.id = p.group_id
      WHERE p.user_id = ? ORDER BY p.created_at DESC`,
   ).all(userId) as Record<string, unknown>[]).map((r) => ({
-    id: r.id as string, name: r.name as string, kind: r.kind as "solo" | "group", groupId: (r.group_id as string) ?? null,
+    id: r.id as string, name: r.name as string, kind: r.kind as "solo" | "group" | "bridge", groupId: (r.group_id as string) ?? null,
     groupName: (r.group_name as string) ?? null, genres: JSON.parse(r.genres as string), trackCount: r.track_count as number,
     images: JSON.parse(r.images as string), url: r.url as string, createdAt: r.created_at as number,
   }));

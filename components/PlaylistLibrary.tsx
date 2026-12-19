@@ -8,7 +8,7 @@ import { colorFor } from "@/lib/colors";
 import { formatDate } from "@/lib/format";
 import { icons } from "./Icons";
 
-type Kind = "all" | "solo" | "group";
+type Kind = "all" | "solo" | "group" | "bridge";
 type Sort = "newest" | "oldest" | "longest" | "name";
 
 function Cover({ p }: { p: SavedPlaylist }) {
@@ -19,7 +19,7 @@ function Cover({ p }: { p: SavedPlaylist }) {
       {imgs.length >= 4 ? imgs.slice(0, 4).map((src) => <img key={src} src={src} alt="" loading="lazy" />)
         : imgs.length ? <img src={imgs[0]} alt="" loading="lazy" />
         : <div className="art">{p.name.slice(0, 1).toUpperCase()}</div>}
-      <span className="badge">{p.kind === "group" ? "Group" : "Solo"}</span>
+      <span className="badge">{p.kind}</span>
       <a className="btn play" href={p.url} target="_blank" rel="noreferrer" aria-label={`Open ${p.name}`}>
         <span style={{ width: 20, height: 20, display: "block" }}>{icons.play}</span>
       </a>
@@ -79,9 +79,9 @@ export default function PlaylistLibrary({ initial }: { initial: SavedPlaylist[] 
       <div className="toolbar">
         <input type="search" placeholder="Search by name, genre or group" value={q} onChange={(e) => setQ(e.target.value)} />
         <div className="segmented">
-          {(["all", "solo", "group"] as Kind[]).map((k) => (
+          {(["all", "solo", "group", "bridge"] as Kind[]).map((k) => (
             <button key={k} className={kind === k ? "on" : ""} onClick={() => setKind(k)}>
-              {k === "all" ? "All" : k === "solo" ? "Solo" : "Group"}
+              {k[0].toUpperCase() + k.slice(1)}
             </button>
           ))}
         </div>

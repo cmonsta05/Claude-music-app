@@ -86,6 +86,22 @@ CREATE TABLE IF NOT EXISTS saved_playlists (
   created_at INTEGER NOT NULL
 );
 
+-- Direct friends (two rows per friendship, one each way).
+CREATE TABLE IF NOT EXISTS friendships (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  friend_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, friend_id)
+);
+
+-- One taste snapshot per user per week (weeks start Sunday), for the weekly recap.
+CREATE TABLE IF NOT EXISTS taste_weeks (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  week TEXT NOT NULL,             -- YYYY-MM-DD of that week's Sunday
+  profile TEXT NOT NULL,          -- JSON genre -> share of listening (0..1)
+  PRIMARY KEY (user_id, week)
+);
+
 -- Cached genre tags per artist name (looked up from MusicBrainz).
 CREATE TABLE IF NOT EXISTS artist_genres (
   name_key TEXT PRIMARY KEY,
@@ -138,6 +154,7 @@ function open(): Database.Database {
     "ALTER TABLE user_tracks ADD COLUMN artist_names TEXT",
     "ALTER TABLE users ADD COLUMN sync_version INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE user_tracks ADD COLUMN album_id TEXT",
+    "ALTER TABLE users ADD COLUMN phone TEXT",
   ]) {
     try { db.exec(sql); } catch {}
   }

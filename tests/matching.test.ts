@@ -118,3 +118,27 @@ describe("variety", () => {
     }
   });
 });
+
+import { bridgePlaylist } from "@/lib/matching";
+import { personaFor } from "@/lib/persona";
+import { tasteMatch } from "@/lib/taste";
+
+describe("social features", () => {
+  it("gives a persona from the top genre and spread", () => {
+    expect(personaFor({ funk: 10, soul: 1 }).title).toBe("The Devoted Groove Dealer");
+    expect(personaFor({ a: 1, b: 1, c: 1, d: 1, "classic rock": 1.1 }).title).toBe("The Omnivorous Riff Archaeologist");
+  });
+
+  it("scores taste match from 0 to 100", () => {
+    expect(tasteMatch({ funk: 1 }, { funk: 2 })).toBe(100);
+    expect(tasteMatch({ funk: 1 }, { metal: 1 })).toBe(0);
+  });
+
+  it("bridges from my taste to my friend's", () => {
+    const me = { userId: "me", profile: { funk: 10 }, tracks: [track("me", "F1", "A", ["funk"]), track("me", "F2", "B", ["funk"])] };
+    const friend = { userId: "fr", profile: { metal: 10 }, tracks: [track("fr", "M1", "C", ["metal"]), track("fr", "M2", "D", ["metal"])] };
+    const out = bridgePlaylist({ me, friend, size: 4 }).map((i) => i.genres[0]);
+    expect(out[0]).toBe("funk");
+    expect(out[out.length - 1]).toBe("metal");
+  });
+});
