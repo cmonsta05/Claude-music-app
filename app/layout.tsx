@@ -1,6 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Orbitron, Space_Grotesk } from "next/font/google";
 import "./globals.css";
+
+const display = Orbitron({ subsets: ["latin"], variable: "--font-display" });
+const body = Space_Grotesk({ subsets: ["latin"], variable: "--font-body" });
 import { currentUser } from "@/lib/session";
 
 export const metadata: Metadata = {
@@ -11,7 +15,7 @@ export const metadata: Metadata = {
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const user = await currentUser();
   return (
-    <html lang="en">
+    <html lang="en" className={`${display.variable} ${body.variable}`}>
       <body>
         <header className="top">
           <Link href={user ? "/dashboard" : "/"} className="brand">Taste Map</Link>

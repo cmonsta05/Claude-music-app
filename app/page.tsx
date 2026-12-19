@@ -9,7 +9,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ n
   const q = next ? `?next=${encodeURIComponent(safeNext(next))}` : "";
   return (
     <div className="hero">
-      <h1>See your taste. Share it. Build playlists together.</h1>
+      <div className="eyebrow">Your music, mapped</div>
+      <h1>See your taste. <span className="gradient-text">Share it.</span> Build playlists together.</h1>
       <p className="muted">
         Connect your music service to get a live chart of your top genres, compare it with friends,
         and make playlists from what people with similar taste are playing.

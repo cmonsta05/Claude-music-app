@@ -6,7 +6,7 @@ export interface RadarSeries {
   values: number[]; // 0..100, one per axis
 }
 
-export const PALETTE = ["#1ed760", "#ff6b9a", "#5aa9ff", "#ffb84d", "#b07cff", "#4de1d2", "#ff7a59", "#c4e55a"];
+export const PALETTE = ["#2ef2ff", "#ff3df2", "#a6ff4d", "#ffb02e", "#8a5cff", "#ff5c7a", "#4dffb8", "#5c8aff"];
 
 export default function RadarChart({ axes, series, size = 340 }: { axes: string[]; series: RadarSeries[]; size?: number }) {
   if (axes.length < 3) {
@@ -21,6 +21,12 @@ export default function RadarChart({ axes, series, size = 340 }: { axes: string[
 
   return (
     <svg viewBox={`0 0 ${c * 2} ${c * 2}`} className="radar" role="img" aria-label="Taste chart">
+      <defs>
+        <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+          <feGaussianBlur stdDeviation="5" result="b" />
+          <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
+        </filter>
+      </defs>
       {[25, 50, 75, 100].map((v) => (
         <polygon key={v} points={ring(v)} className="radar-ring" />
       ))}
@@ -40,13 +46,21 @@ export default function RadarChart({ axes, series, size = 340 }: { axes: string[
       {series.map((s) => (
         <polygon
           key={s.name}
+          className="radar-shape"
+          filter="url(#glow)"
           points={s.values.map((v, i) => point(i, Math.max(v, 3)).join(",")).join(" ")}
           fill={s.color}
-          fillOpacity={series.length > 1 ? 0.18 : 0.3}
+          fillOpacity={series.length > 1 ? 0.12 : 0.2}
           stroke={s.color}
-          strokeWidth={2.5}
+          strokeWidth={2}
         />
       ))}
+      {series.map((s) =>
+        s.values.map((v, i) => {
+          const [x, y] = point(i, Math.max(v, 3));
+          return <circle key={`${s.name}-${i}`} cx={x} cy={y} r={3.5} fill={s.color} filter="url(#glow)" />;
+        }),
+      )}
     </svg>
   );
 }

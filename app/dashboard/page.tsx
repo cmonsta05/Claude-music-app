@@ -16,7 +16,7 @@ export default async function Dashboard() {
 
   return (
     <>
-      <h1>Hey {user.display_name}</h1>
+      <h1>Hey <span className="gradient-text">{user.display_name}</span></h1>
       <div className="grid">
         <section className="panel">
           <h2>Your taste chart</h2>
@@ -30,7 +30,8 @@ export default async function Dashboard() {
               <button className="ghost" type="submit">{paused ? "Resume tracking" : "Pause tracking"}</button>
             </form>
           </div>
-          <p className="muted small">
+          <p className="muted small status">
+            <span className={`pulse ${paused ? "paused" : ""}`} />
             {paused
               ? "Tracking is paused. Your chart stays as it is until you resume."
               : `Updates as you listen. Last updated ${user.last_synced_at ? new Date(user.last_synced_at).toLocaleString() : "never"}.`}
