@@ -6,6 +6,8 @@ import { profileFromListening, trackKey, type GenreProfile } from "./taste";
 import { cachedGenres, lookupInBackground, lookupRunning } from "./genres";
 
 const SYNC_EVERY_MS = 15 * 60 * 1000;
+/** Bump when sync starts storing new data, so everyone re-syncs once instead of waiting 15 minutes. */
+const SYNC_VERSION = 2;
 
 // ---------- accounts ----------
 
@@ -59,11 +61,12 @@ export function setPaused(userId: string, paused: boolean) {
 
 /** Pulls recent listening and rebuilds the taste profile. Skipped while paused or if synced recently. */
 export async function syncListening(userId: string, force = false): Promise<boolean> {
-  const u = db().prepare("SELECT tracking_paused, last_synced_at FROM users WHERE id = ?").get(userId) as
-    | { tracking_paused: number; last_synced_at: number | null }
+  const u = db().prepare("SELECT tracking_paused, last_synced_at, sync_version FROM users WHERE id = ?").get(userId) as
+    | { tracking_paused: number; last_synced_at: number | null; sync_version: number }
     | undefined;
   if (!u || u.tracking_paused) return false;
-  if (!force && u.last_synced_at && now() - u.last_synced_at < SYNC_EVERY_MS) return false;
+  const outdated = u.sync_version < SYNC_VERSION;
+  if (!force && !outdated && u.last_synced_at && now() - u.last_synced_at < SYNC_EVERY_MS) return false;
 
   const { provider, token } = await serviceFor(userId);
   const snap = await provider.listening(token);
@@ -91,7 +94,7 @@ export async function syncListening(userId: string, force = false): Promise<bool
     d.prepare("DELETE FROM user_recent WHERE user_id = ?").run(userId);
     const r = d.prepare("INSERT OR IGNORE INTO user_recent (user_id, played_at, title, artist, image_url) VALUES (?, ?, ?, ?, ?)");
     for (const p of snap.recent) r.run(userId, p.playedAt, p.title, p.artist, p.imageUrl);
-    d.prepare("UPDATE users SET last_synced_at = ? WHERE id = ?").run(now(), userId);
+    d.prepare("UPDATE users SET last_synced_at = ?, sync_version = ? WHERE id = ?").run(now(), SYNC_VERSION, userId);
   })();
 
   startGenreLookups(userId);
@@ -108,9 +111,10 @@ export function startGenreLookups(userId: string): boolean {
   const missing = applyGenres(userId);
   d.prepare("UPDATE users SET genres_pending = ? WHERE id = ?").run(missing.length ? 1 : 0, userId);
   if (!missing.length) return false;
-  lookupInBackground(userId, missing, (done) => {
+  lookupInBackground(userId, missing, (done, ok) => {
     applyGenres(userId);
-    if (done) d.prepare("UPDATE users SET genres_pending = 0 WHERE id = ?").run(userId);
+    // If the lookup site was unreachable, stay pending so the next page load tries again.
+    if (done && ok) d.prepare("UPDATE users SET genres_pending = 0 WHERE id = ?").run(userId);
   });
   return true;
 }
@@ -291,6 +295,7 @@ export function listeningStats(userId: string) {
     artists: one("SELECT COUNT(*) AS n FROM user_artists WHERE user_id = ?"),
     genres: one("SELECT COUNT(*) AS n FROM user_genres WHERE user_id = ?"),
     playlists: one("SELECT COUNT(*) AS n FROM saved_playlists WHERE user_id = ?"),
+    artistsMapped: one("SELECT COUNT(*) AS n FROM user_artists WHERE user_id = ? AND genres != '[]'"),
   };
 }
 

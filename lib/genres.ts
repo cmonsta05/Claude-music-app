@@ -58,20 +58,24 @@ export function cachedGenres(names: string[]): { found: Map<string, string[]>; m
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const jobs = new Map<string, Promise<void>>();
+// Shared across the whole server process (Next.js can load this file more than once).
+declare global {
+  var __genreJobs: Map<string, Promise<void>> | undefined;
+}
+const jobs = (globalThis.__genreJobs ??= new Map<string, Promise<void>>());
 
 /**
  * Looks up the given artists in the background, one per second, most important first.
  * Calls onProgress every few artists and once at the end so the chart fills in as it goes.
  */
-export function lookupInBackground(jobId: string, names: string[], onProgress: (done: boolean) => void) {
+export function lookupInBackground(jobId: string, names: string[], onProgress: (done: boolean, ok: boolean) => void) {
   if (jobs.has(jobId) || !names.length) return;
   const put = db().prepare(
     `INSERT INTO artist_genres (name_key, genres, fetched_at) VALUES (?, ?, ?)
      ON CONFLICT (name_key) DO UPDATE SET genres = excluded.genres, fetched_at = excluded.fetched_at`,
   );
+  let failures = 0;
   const job = (async () => {
-    let failures = 0;
     for (let i = 0; i < names.length; i++) {
       // Another user's job may have cached this artist already.
       if (cachedGenres([names[i]]).missing.length === 0) continue;
@@ -83,12 +87,13 @@ export function lookupInBackground(jobId: string, names: string[], onProgress: (
         if (++failures >= 5) break; // Site down or unreachable: stop and try again next sync.
         await sleep(3000);
       }
-      if (i % 6 === 5) onProgress(false);
+      if (i % 6 === 5) onProgress(false, true);
       await sleep(MB_GAP_MS);
     }
   })().finally(() => {
     jobs.delete(jobId);
-    onProgress(true);
+    if (failures) console.warn("Genre lookups stopped early; they'll resume next time the page loads.");
+    onProgress(true, failures < 5);
   });
   jobs.set(jobId, job);
 }

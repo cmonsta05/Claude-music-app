@@ -12,6 +12,7 @@ export interface User {
   tracking_paused: number;
   last_synced_at: number | null;
   genres_pending: number;
+  sync_version: number;
 }
 
 export async function startSession(userId: string) {

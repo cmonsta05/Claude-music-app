@@ -76,7 +76,7 @@ export default async function Live() {
           />
           {pending && (
             <p className="small muted row" style={{ justifyContent: "center" }}>
-              <span className="pill"><span className="pulse" /> Mapping your artists&apos; genres. The chart grows as it goes.</span>
+              <span className="pill"><span className="pulse" /> Mapping genres: {stats.artistsMapped} of {stats.artists} artists done</span>
               <AutoRefresh afterMs={4000} />
             </p>
           )}

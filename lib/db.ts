@@ -136,6 +136,7 @@ function open(): Database.Database {
     "ALTER TABLE users ADD COLUMN genres_pending INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE user_tracks ADD COLUMN image_url TEXT",
     "ALTER TABLE user_tracks ADD COLUMN artist_names TEXT",
+    "ALTER TABLE users ADD COLUMN sync_version INTEGER NOT NULL DEFAULT 0",
   ]) {
     try { db.exec(sql); } catch {}
   }
