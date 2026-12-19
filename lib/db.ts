@@ -53,6 +53,13 @@ CREATE TABLE IF NOT EXISTS user_tracks (
   PRIMARY KEY (user_id, track_key)
 );
 
+-- Cached genre tags per artist name (looked up from Last.fm or MusicBrainz).
+CREATE TABLE IF NOT EXISTS artist_genres (
+  name_key TEXT PRIMARY KEY,
+  genres TEXT NOT NULL,           -- JSON array
+  fetched_at INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS groups (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
@@ -91,6 +98,10 @@ function open(): Database.Database {
   db.pragma("journal_mode = WAL");
   db.pragma("foreign_keys = ON");
   db.exec(SCHEMA);
+  // Columns added after the first release (ALTER fails harmlessly if the column already exists).
+  for (const sql of ["ALTER TABLE users ADD COLUMN genres_pending INTEGER NOT NULL DEFAULT 0"]) {
+    try { db.exec(sql); } catch {}
+  }
   return db;
 }
 

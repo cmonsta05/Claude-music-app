@@ -12,7 +12,7 @@ Map your music taste, compare it with friends, and build personalized group play
 
 ## Setup (one time, about 10 minutes)
 
-You need: a Spotify **Premium** account (Spotify requires it for developer apps) and Node.js 20 or newer installed ([nodejs.org](https://nodejs.org)).
+You need: a Spotify **Premium** account (Spotify requires it for developer apps) and **Node.js 24 LTS** ([nodejs.org](https://nodejs.org)). Newer versions like Node 26 won't work yet because the database library doesn't support them.
 
 1. **Create a Spotify developer app**
    1. Go to [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard) and log in with your Spotify account.
@@ -23,6 +23,7 @@ You need: a Spotify **Premium** account (Spotify requires it for developer apps)
 2. **Add your keys**
    1. In this project folder, make a copy of `.env.example` and name it `.env.local`.
    2. Paste the Client ID and Client secret after the `=` signs. Leave `APP_URL` as is.
+   3. Recommended: get a free Last.fm API key so your chart fills in fast. Go to [last.fm/api/account/create](https://www.last.fm/api/account/create), sign up or log in, fill in any app name (e.g. "Taste Map"), leave the callback blank, and submit. Paste the **API key** after `LASTFM_API_KEY=`.
 3. **Run it**
    ```
    npm install
@@ -35,7 +36,7 @@ You need: a Spotify **Premium** account (Spotify requires it for developer apps)
 
 - **5-user limit.** Spotify's free "Personal" tier caps an app at 5 users. Going public needs Spotify's "Business" tier, which requires a registered business and their approval.
 - **Running it for friends.** v1 runs on your computer. For friends to use it from their own phones, it needs to be hosted online (a later step).
-- **Genres** come from Spotify's artist tags. Some smaller artists have none, so they don't count toward the chart.
+- **Genres** come from Last.fm (or MusicBrainz if no Last.fm key), because Spotify no longer gives genres to personal apps. Each artist is looked up once and saved. Without a Last.fm key, the first chart takes a few minutes to fill in.
 
 ## For developers
 

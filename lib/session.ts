@@ -11,6 +11,7 @@ export interface User {
   image_url: string | null;
   tracking_paused: number;
   last_synced_at: number | null;
+  genres_pending: number;
 }
 
 export async function startSession(userId: string) {

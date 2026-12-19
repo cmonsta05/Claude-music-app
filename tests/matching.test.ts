@@ -72,3 +72,15 @@ describe("groupPlaylist", () => {
     expect(items.map((i) => i.ref.title).sort()).toEqual(["Mine", "Rock1"]);
   });
 });
+
+import { cleanTags } from "@/lib/genres";
+
+describe("genre tags", () => {
+  it("keeps real genres and drops junk tags", () => {
+    const tags = [
+      { name: "Funk", count: 100 }, { name: "seen live", count: 90 }, { name: "70s", count: 80 },
+      { name: "soul", count: 60 }, { name: "american", count: 50 }, { name: "new orleans funk", count: 40 }, { name: "rare", count: 2 },
+    ];
+    expect(cleanTags(tags, 10)).toEqual(["funk", "soul", "new orleans funk"]);
+  });
+});

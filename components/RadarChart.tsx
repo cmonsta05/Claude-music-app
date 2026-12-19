@@ -10,7 +10,7 @@ export const PALETTE = ["#2ef2ff", "#ff3df2", "#a6ff4d", "#ffb02e", "#8a5cff", "
 
 export default function RadarChart({ axes, series, size = 340 }: { axes: string[]; series: RadarSeries[]; size?: number }) {
   if (axes.length < 3) {
-    return <p className="muted">Not enough listening data yet. Play some music, then hit refresh.</p>;
+    return <p className="muted">Still mapping your genres. This takes a minute the first time, so refresh shortly.</p>;
   }
   const pad = 70;
   const c = size / 2 + pad;

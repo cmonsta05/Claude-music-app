@@ -3,6 +3,7 @@ import { getProvider, providers } from "./providers";
 import type { ProviderProfile, TokenSet } from "./providers/types";
 import type { PlaylistItem, PoolTrack } from "./matching";
 import { profileFromListening, trackKey, type GenreProfile } from "./taste";
+import { genresForArtists } from "./genres";
 
 const SYNC_EVERY_MS = 15 * 60 * 1000;
 
@@ -57,15 +58,24 @@ export function setPaused(userId: string, paused: boolean) {
 }
 
 /** Pulls recent listening and rebuilds the taste profile. Skipped while paused or if synced recently. */
-export async function syncListening(userId: string, force = false): Promise<boolean> {
-  const u = db().prepare("SELECT tracking_paused, last_synced_at FROM users WHERE id = ?").get(userId) as
-    | { tracking_paused: number; last_synced_at: number | null }
+export async function syncListening(userId: string, force = false, budgetMs = 20_000): Promise<boolean> {
+  const u = db().prepare("SELECT tracking_paused, last_synced_at, genres_pending FROM users WHERE id = ?").get(userId) as
+    | { tracking_paused: number; last_synced_at: number | null; genres_pending: number }
     | undefined;
   if (!u || u.tracking_paused) return false;
-  if (!force && u.last_synced_at && now() - u.last_synced_at < SYNC_EVERY_MS) return false;
+  if (!force && !u.genres_pending && u.last_synced_at && now() - u.last_synced_at < SYNC_EVERY_MS) return false;
 
   const { provider, token } = await serviceFor(userId);
   const snap = await provider.listening(token);
+
+  // Fill in genres the service didn't provide, biggest artists first.
+  const needGenres = [...snap.artists].filter((a) => !a.genres.length).sort((x, y) => y.weight - x.weight).map((a) => a.name);
+  const { genres: looked, complete } = await genresForArtists(needGenres, budgetMs);
+  for (const a of snap.artists) if (!a.genres.length) a.genres = looked.get(a.name) ?? [];
+  const byName = new Map(snap.artists.map((a) => [a.name, a.genres]));
+  for (const t of snap.tracks) {
+    if (!t.genres.length) t.genres = [...new Set(t.artistNames.flatMap((n) => byName.get(n) ?? looked.get(n) ?? []))];
+  }
   const profile = profileFromListening(snap);
 
   const d = db();
@@ -83,7 +93,8 @@ export async function syncListening(userId: string, force = false): Promise<bool
     for (const tr of snap.tracks) {
       t.run(userId, trackKey(tr), provider.id, tr.providerTrackId, tr.isrc, tr.title, tr.artist, JSON.stringify(tr.genres), tr.weight);
     }
-    d.prepare("UPDATE users SET last_synced_at = ? WHERE id = ?").run(now(), userId);
+    // If some artists' genres are still being looked up, the next visit carries on right away.
+    d.prepare("UPDATE users SET last_synced_at = ?, genres_pending = ? WHERE id = ?").run(now(), complete ? 0 : 1, userId);
   })();
   return true;
 }

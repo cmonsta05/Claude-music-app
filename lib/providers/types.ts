@@ -19,6 +19,9 @@ export interface ProviderTrack {
   isrc: string | null;
   title: string;
   artist: string;
+  /** Each artist separately (names can contain commas). */
+  artistNames: string[];
+  /** May be empty: the app fills genres in from artist names when the service doesn't provide them. */
   genres: string[];
 }
 

@@ -19,7 +19,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ provider: s
     const profile = await provider.profile(tokens.accessToken);
     const userId = upsertUserFromLogin(provider.id, profile, tokens);
     await startSession(userId);
-    await syncListening(userId, true).catch((e) => console.error("First sync failed", e));
+    await syncListening(userId, true, 8_000).catch((e) => console.error("First sync failed", e));
   } catch (e) {
     console.error(e);
     return NextResponse.redirect(`${appUrl()}/?error=signin`);

@@ -1,7 +1,7 @@
 import type { ListeningSnapshot, MusicProvider, ProviderTrack, TokenSet, TrackRef } from "./types";
 
 // Uses only endpoints available to Spotify "Personal tier" apps as of Dec 2026
-// (no recommendations, audio features, or related artists).
+// (no recommendations, audio features, related artists, or artist genres).
 const API = "https://api.spotify.com/v1";
 const SCOPES = [
   "user-top-read",
@@ -49,19 +49,6 @@ interface SpTrack {
   external_ids?: { isrc?: string };
 }
 
-async function artistGenres(token: string, ids: string[], known: Map<string, string[]>) {
-  const missing = [...new Set(ids)].filter((id) => !known.has(id));
-  for (let i = 0; i < missing.length; i += 50) {
-    try {
-      const j = await api<{ artists: (SpArtist | null)[] }>(token, `/artists?ids=${missing.slice(i, i + 50).join(",")}`);
-      for (const a of j.artists) if (a) known.set(a.id, a.genres ?? []);
-    } catch {
-      // If the batch endpoint is unavailable we fall back to genres from top artists only.
-      return;
-    }
-  }
-}
-
 function toTrack(t: SpTrack, genres: Map<string, string[]>): ProviderTrack {
   const g = [...new Set(t.artists.flatMap((a) => genres.get(a.id) ?? []))];
   return {
@@ -69,6 +56,7 @@ function toTrack(t: SpTrack, genres: Map<string, string[]>): ProviderTrack {
     isrc: t.external_ids?.isrc ?? null,
     title: t.name,
     artist: t.artists.map((a) => a.name).join(", "),
+    artistNames: t.artists.map((a) => a.name),
     genres: g,
   };
 }
@@ -116,7 +104,7 @@ export const spotify: MusicProvider = {
     for (const [term, tw] of terms) {
       const top = await api<{ items: SpArtist[] }>(token, `/me/top/artists?time_range=${term}&limit=50`);
       top.items.forEach((a, i) => {
-        genres.set(a.id, a.genres ?? []);
+        if (a.genres?.length) genres.set(a.id, a.genres); // usually absent for Personal-tier apps
         addArtist(a, tw * (1 - i / 50));
       });
     }
@@ -134,8 +122,6 @@ export const spotify: MusicProvider = {
     }
     const recent = await api<{ items: { track: SpTrack }[] }>(token, `/me/player/recently-played?limit=50`);
     recent.items.forEach((r) => addTrack(r.track, 0.5));
-
-    await artistGenres(token, [...artistWeight.keys()], genres);
 
     return {
       artists: [...artistWeight].map(([id, a]) => ({ name: a.name, genres: genres.get(id) ?? [], weight: a.weight })),
